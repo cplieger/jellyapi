@@ -251,7 +251,9 @@ func includeTypes(kinds []ItemKind) (string, error) {
 // *[UnusableAnswerError], a malformed id a *[ConfigError]; no ids sends nothing.
 // Any valid key may read. An answer over the body cap (about 15 KB a video
 // item) is a *[ResponseTooLargeError]; past about 200 ids the request line
-// passes Kestrel's 8 KB default, which is expected to be [ErrRejected].
+// passes Kestrel's 8 KB default, and such a call ends at its deadline with a
+// *[TransportError] rather than [ErrRejected]. Send at most about 200 ids per
+// call.
 func (c *Client) ItemsByID(ctx context.Context, ids ...string) ([]Item, error) {
 	asked := make(map[string]bool, len(ids))
 	order := make([]string, 0, len(ids))
