@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/masked"
 )
 
