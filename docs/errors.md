@@ -1,0 +1,30 @@
+# Errors and retries
+
+This page lists the errors jellyapi returns and when it retries a request, for developers writing code that handles a failed call.
+
+## Error types
+
+- A refused answer is a `*StatusError`. `errors.Is` matches it against `ErrUnauthorized` for a 401, `ErrForbidden` for a 403, `ErrNotFound` for a 404, `ErrRejected` for another 4xx and `ErrServerFailed` for a 5xx.
+- `RefreshItem` and `ReportMediaUpdated` succeed only on Jellyfin's `204`. Any other answer is a `*StatusError`, a `200` sign-in page from a proxy included.
+- A request that got no complete answer is a `*TransportError` naming its `Cause`. A refused connection, a cut transfer and an ended context are examples. `errors.Is` still matches `context.Canceled`, `context.DeadlineExceeded` and `io.ErrUnexpectedEOF`.
+- A 200 that no Jellyfin server writes is an `*UnusableAnswerError` naming its `Reason`. An HTML page, an empty body, a server-info answer with no id and a library with no folder list are examples.
+- An answer over the body cap is a `*ResponseTooLargeError`.
+- An item listing holding fewer items than its record count, or a name search that reached the 100-candidate limit, is a `*ShortAnswerError`. It is returned beside the items read, and an item missing from them is not known to be absent.
+- A base URL, key, id, name, kind or update refused before anything is sent is a `*ConfigError`.
+- Every error type has `IsTransient`, which reports whether trying again can help.
+
+## Retries
+
+The built-in transport retries a read in these cases, with backoff that honors `Retry-After`:
+
+- 408 and 429
+- every 5xx other than 501, 505, 506, 508, 510 and 511
+- transient network errors
+
+A read makes 3 attempts by default, the first included, which `WithMaxAttempts` changes. The base delay is 200 ms, which `WithBaseDelay` changes. The first wait falls between half the base delay and all of it, and each later wait doubles, unless `Retry-After` sets it. A call whose context has no deadline stops after 30 seconds, which `WithTimeout` changes.
+
+`ReportMediaUpdated` and `RefreshItem` are sent once by jellyapi and never retried. A client you pass with `WithHTTPClient` replaces the built-in transport, so it gets no retries from jellyapi.
+
+## The retry hook
+
+`WithOnRetry` receives a `RetryEvent` for each retry of a read. The event holds the method, the route, the retry number, the status and the transport cause. It never holds a header, a body or a URL, so it is safe to log.
