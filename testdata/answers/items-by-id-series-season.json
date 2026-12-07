@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Ids=00000000000000000000000000000106,00000000000000000000000000000108&Fields=MediaStreams,MediaSources,Path: a series id and a season id, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Sample Show\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000106\",\"Path\":\"/media/tv/Sample Show\",\"ChannelId\":null,\"IsFolder\":true,\"Type\":\"Series\",\"AirDays\":[],\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"},{\"Name\":\"Season 1\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000108\",\"Path\":\"/media/tv/Sample Show/Season 01\",\"ChannelId\":null,\"IndexNumber\":1,\"IsFolder\":true,\"Type\":\"Season\",\"SeriesName\":\"Sample Show\",\"SeriesId\":\"00000000000000000000000000000106\",\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"
+}

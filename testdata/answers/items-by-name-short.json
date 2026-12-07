@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000103&SearchTerm=Sample&IncludeItemTypes=Movie&Fields=Path&Limit=1: the two-hit Movie search with Limit=1: a count above the rows, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Sample Film Two\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000104\",\"HasSubtitles\":true,\"Container\":\"mkv\",\"Path\":\"/media/movies/Sample Film Two (2021)/Sample Film Two (2021).mkv\",\"ChannelId\":null,\"RunTimeTicks\":30210000,\"ProductionYear\":2021,\"IsFolder\":false,\"Type\":\"Movie\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000105\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000105\":\"V00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"
+}

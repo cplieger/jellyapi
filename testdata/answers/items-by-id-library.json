@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Ids=00000000000000000000000000000103&Fields=MediaStreams,MediaSources,Path: a library id, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Movies\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000103\",\"Path\":\"/config/root/default/Movies\",\"ChannelId\":null,\"IsFolder\":true,\"Type\":\"CollectionFolder\",\"CollectionType\":\"movies\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000112\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000112\":\"W95#hSof9FRjj[ofofj[WBayayj[00WB?bt7ayayM{WBt7ofj[ay\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

@@ -1,0 +1,9 @@
+{
+ "request": "POST /Library/Media/Updated with a non-administrator user token",
+ "jellyfin": "12.4.0",
+ "status": 204,
+ "headers": {
+  "Server": "Kestrel"
+ },
+ "body": ""
+}

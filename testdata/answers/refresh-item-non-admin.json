@@ -1,0 +1,9 @@
+{
+ "request": "POST /Items/00000000000000000000000000000101/Refresh: a movie refresh with a non-administrator user token",
+ "jellyfin": "12.4.0",
+ "status": 403,
+ "headers": {
+  "Server": "Kestrel"
+ },
+ "body": ""
+}

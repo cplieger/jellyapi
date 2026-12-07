@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000205&IncludeItemTypes=Series&Fields=Path: the Series items under the Shows library, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Flat Show\",\"ServerId\":\"00000000000000000000000000000208\",\"Id\":\"00000000000000000000000000000202\",\"Path\":\"/media/tv/Flat Show\",\"ChannelId\":null,\"IsFolder\":true,\"Type\":\"Series\",\"AirDays\":[],\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"},{\"Name\":\"Titled Show\",\"ServerId\":\"00000000000000000000000000000208\",\"Id\":\"00000000000000000000000000000204\",\"PremiereDate\":\"1994-07-07T00:00:00.0000000Z\",\"Path\":\"/media/tv/Titled Show\",\"ChannelId\":null,\"CommunityRating\":10,\"RunTimeTicks\":18000000000,\"ProductionYear\":1994,\"IsFolder\":true,\"Type\":\"Series\",\"Status\":\"Ended\",\"AirDays\":[],\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\",\"EndDate\":\"1995-09-07T00:00:00.0000000Z\",\"OriginalLanguage\":\"en\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"
+}

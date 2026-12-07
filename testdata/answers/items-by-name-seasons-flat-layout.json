@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000205&SearchTerm=Season%201&IncludeItemTypes=Season&Fields=Path: a Season search for \"Season 1\" in a Shows library holding a flat series folder (no season folder) and a series with a season folder, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Season 1\",\"ServerId\":\"00000000000000000000000000000200\",\"Id\":\"00000000000000000000000000000201\",\"ChannelId\":null,\"IndexNumber\":1,\"IsFolder\":true,\"Type\":\"Season\",\"SeriesName\":\"Flat Show\",\"SeriesId\":\"00000000000000000000000000000202\",\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"Virtual\",\"MediaType\":\"Unknown\"},{\"Name\":\"Season 1\",\"ServerId\":\"00000000000000000000000000000200\",\"Id\":\"00000000000000000000000000000203\",\"PremiereDate\":\"1994-07-07T00:00:00.0000000Z\",\"Path\":\"/media/tv/Titled Show/Season 01\",\"ChannelId\":null,\"ProductionYear\":1994,\"IndexNumber\":1,\"IsFolder\":true,\"Type\":\"Season\",\"SeriesName\":\"Titled Show\",\"SeriesId\":\"00000000000000000000000000000204\",\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"
+}

@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Ids=00000000000000000000000000000201&Fields=MediaStreams,MediaSources,Path: the id of the season Jellyfin made for a flat series folder, which has no Path, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Season 1\",\"ServerId\":\"00000000000000000000000000000200\",\"Id\":\"00000000000000000000000000000201\",\"ChannelId\":null,\"IndexNumber\":1,\"IsFolder\":true,\"Type\":\"Season\",\"SeriesName\":\"Flat Show\",\"SeriesId\":\"00000000000000000000000000000202\",\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"Virtual\",\"MediaType\":\"Unknown\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

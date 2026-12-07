@@ -1,0 +1,9 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000103&SearchTerm=Sample%20Movie&IncludeItemTypes=Movie&Fields=Path: the Movie search sent without any API key",
+ "jellyfin": "12.4.0",
+ "status": 401,
+ "headers": {
+  "Server": "Kestrel"
+ },
+ "body": ""
+}

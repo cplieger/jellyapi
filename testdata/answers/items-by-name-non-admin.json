@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000103&SearchTerm=Sample%20Movie&IncludeItemTypes=Movie&Fields=Path: the Movie search with a non-administrator user token",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Sample Movie\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000101\",\"HasSubtitles\":true,\"Container\":\"mkv\",\"Path\":\"/media/movies/Sample Movie (2020)/Sample Movie (2020).mkv\",\"ChannelId\":null,\"RunTimeTicks\":30210000,\"ProductionYear\":2020,\"IsFolder\":false,\"Type\":\"Movie\",\"UserData\":{\"PlaybackPositionTicks\":0,\"PlayCount\":0,\"IsFavorite\":false,\"Played\":false,\"Key\":\"00000000-0000-0000-0000-000000000101\",\"ItemId\":\"00000000000000000000000000000101\"},\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000102\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000102\":\"V00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

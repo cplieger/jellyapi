@@ -1,0 +1,10 @@
+{
+ "request": "GET /System/Info with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"OperatingSystemDisplayName\":\"\",\"HasPendingRestart\":false,\"IsShuttingDown\":false,\"SupportsLibraryMonitor\":true,\"WebSocketPortNumber\":8096,\"CompletedInstallations\":[],\"CanSelfRestart\":true,\"CanLaunchWebBrowser\":false,\"ProgramDataPath\":\"/config\",\"WebPath\":\"/jellyfin/jellyfin-web\",\"ItemsByNamePath\":\"/config/metadata\",\"CachePath\":\"/cache\",\"LogPath\":\"/config/log\",\"InternalMetadataPath\":\"/config/metadata\",\"TranscodingTempPath\":\"/cache/transcodes\",\"CastReceiverApplications\":[{\"Id\":\"00000000000000000000000000000001\",\"Name\":\"Stable\"},{\"Id\":\"00000000000000000000000000000002\",\"Name\":\"Unstable\"}],\"HasUpdateAvailable\":false,\"EncoderLocation\":\"System\",\"SystemArchitecture\":\"X64\",\"LocalAddress\":\"http://jellyfin.invalid:8096\",\"ServerName\":\"jellyfin-test\",\"Version\":\"12.4.0\",\"ProductName\":\"Jellyfin Server\",\"OperatingSystem\":\"\",\"Id\":\"00000000000000000000000000000003\",\"StartupWizardCompleted\":true}"
+}

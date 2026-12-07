@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000107&SearchTerm=Season%201&IncludeItemTypes=Season&Fields=Path: a Season search for \"Season 1\" in the Shows library, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Season 1\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000108\",\"Path\":\"/media/tv/Sample Show/Season 01\",\"ChannelId\":null,\"IndexNumber\":1,\"IsFolder\":true,\"Type\":\"Season\",\"SeriesName\":\"Sample Show\",\"SeriesId\":\"00000000000000000000000000000106\",\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

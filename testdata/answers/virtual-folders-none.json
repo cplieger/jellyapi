@@ -1,0 +1,10 @@
+{
+ "request": "GET /Library/VirtualFolders: the libraries of a server with none, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "[]"
+}

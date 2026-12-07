@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000103&SearchTerm=Sample%20Movie&IncludeItemTypes=Movie&Fields=Path: a Movie search for \"Sample Movie\" in the Movies library, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Sample Movie\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000101\",\"HasSubtitles\":true,\"Container\":\"mkv\",\"Path\":\"/media/movies/Sample Movie (2020)/Sample Movie (2020).mkv\",\"ChannelId\":null,\"RunTimeTicks\":30210000,\"ProductionYear\":2020,\"IsFolder\":false,\"Type\":\"Movie\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000102\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000102\":\"V00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

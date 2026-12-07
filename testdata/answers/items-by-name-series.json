@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000107&SearchTerm=Sample%20Show&IncludeItemTypes=Series&Fields=Path: a Series search for \"Sample Show\" in the Shows library, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Sample Show\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000106\",\"Path\":\"/media/tv/Sample Show\",\"ChannelId\":null,\"IsFolder\":true,\"Type\":\"Series\",\"AirDays\":[],\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000107&SearchTerm=Sample%20Show%20-%20S01E01&IncludeItemTypes=Episode&Fields=Path: an Episode search for the episode title in the Shows library, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Sample Show - S01E01\",\"ServerId\":\"00000000000000000000000000000100\",\"Id\":\"00000000000000000000000000000109\",\"Container\":\"mkv\",\"Path\":\"/media/tv/Sample Show/Season 01/Sample Show - S01E01.mkv\",\"ChannelId\":null,\"RunTimeTicks\":30000000,\"IndexNumber\":1,\"ParentIndexNumber\":1,\"IsFolder\":false,\"Type\":\"Episode\",\"SeriesName\":\"Sample Show\",\"SeriesId\":\"00000000000000000000000000000106\",\"SeasonId\":\"00000000000000000000000000000108\",\"SeasonName\":\"Season 1\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"0000000000000000000000000000010a\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"0000000000000000000000000000010a\":\"V00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

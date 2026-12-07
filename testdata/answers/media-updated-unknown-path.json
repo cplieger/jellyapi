@@ -1,0 +1,9 @@
+{
+ "request": "POST /Library/Media/Updated, one Created path outside every library",
+ "jellyfin": "12.4.0",
+ "status": 204,
+ "headers": {
+  "Server": "Kestrel"
+ },
+ "body": ""
+}

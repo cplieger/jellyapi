@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000099&SearchTerm=Sample&IncludeItemTypes=Movie&Fields=Path: a search under a library id the server does not hold, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 400,
+ "headers": {
+  "Content-Type": "text/plain",
+  "Server": "Kestrel"
+ },
+ "body": "Error processing request."
+}

@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000202&IncludeItemTypes=Episode&Fields=Path&Limit=1: the Episode items under \"Flat Show\" with Limit=1: a count above the rows, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Flat Show - S01E01\",\"ServerId\":\"00000000000000000000000000000208\",\"Id\":\"0000000000000000000000000000020a\",\"Container\":\"mkv\",\"Path\":\"/media/tv/Flat Show/Flat Show - S01E01.mkv\",\"ChannelId\":null,\"RunTimeTicks\":30000000,\"IndexNumber\":1,\"ParentIndexNumber\":1,\"IsFolder\":false,\"Type\":\"Episode\",\"SeriesName\":\"Flat Show\",\"SeriesId\":\"00000000000000000000000000000202\",\"SeasonId\":\"00000000000000000000000000000201\",\"SeasonName\":\"Season 1\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"0000000000000000000000000000020b\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"0000000000000000000000000000020b\":\"V00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"
+}

@@ -1,0 +1,710 @@
+package jellyapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/cplieger/go/httpclient"
+	"github.com/cplieger/go/masked"
+)
+
+const testKeyText = "test-key"
+
+var testKey = masked.NewSecret(testKeyText)
+
+func newTestClient(t *testing.T, url string, opts ...Option) *Client {
+	t.Helper()
+	c, err := New(url, testKey, append([]Option{WithBaseDelay(time.Millisecond)}, opts...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestNewRefusesBadInput(t *testing.T) {
+	cases := []struct {
+		name  string
+		url   string
+		token string
+		opts  []Option
+	}{
+		{"no scheme", "jellyfin.example:8096", testKeyText, nil},
+		{"ftp scheme", "ftp://jellyfin.example", testKeyText, nil},
+		{"no host", "http://", testKeyText, nil},
+		{"port without host", "http://:8096", testKeyText, nil},
+		{"user info", "http://user:pass@jellyfin.example", testKeyText, nil},
+		{"query", "http://jellyfin.example/?api_key=x", testKeyText, nil},
+		{"fragment", "http://jellyfin.example/#x", testKeyText, nil},
+		{"empty key", "http://jellyfin.example", "", nil},
+		{"key with quote", "http://jellyfin.example", `a"b`, nil},
+		{"key with space", "http://jellyfin.example", "a b", nil},
+		{"key with backslash", "http://jellyfin.example", `a\b`, nil},
+		{"key with newline", "http://jellyfin.example", "a\nb", nil},
+		{"CA with a caller's client", "https://jellyfin.example", testKeyText, []Option{WithHTTPClient(&http.Client{}), WithCACertPEM([]byte("not a pem"))}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := New(tc.url, masked.NewSecret(tc.token), tc.opts...)
+			if _, ok := errors.AsType[*ConfigError](err); !ok {
+				t.Fatalf("New(%q, %q) = %v, %v; want a *ConfigError", tc.url, tc.token, c, err)
+			}
+		})
+	}
+}
+
+func TestNewAcceptsBasePath(t *testing.T) {
+	r := replayAnswer(t, "system-info")
+	c := newTestClient(t, r.srv.URL+"/jellyfin")
+	if _, err := c.Identity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sent := r.requests()
+	if len(sent) != 1 || sent[0].Path != "/jellyfin/System/Info" {
+		t.Errorf("sent %+v, want one GET /jellyfin/System/Info", sent)
+	}
+}
+
+func TestNewRefusesCertificatelessCA(t *testing.T) {
+	_, err := New("https://jellyfin.example", testKey, WithCACertPEM([]byte("not a pem")))
+	if _, ok := errors.AsType[*ConfigError](err); !ok {
+		t.Errorf("err = %v, want a *ConfigError", err)
+	}
+}
+
+// Not parallel: it replaces the process-wide http.DefaultTransport.
+func TestNewRefusesReplacedDefaultTransport(t *testing.T) {
+	saved := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = saved })
+	http.DefaultTransport = roundTripFunc(saved.RoundTrip)
+	_, err := New("https://jellyfin.example", testKey)
+	if ce, ok := errors.AsType[*ConfigError](err); !ok || ce.Input != "built-in transport" {
+		t.Errorf("err = %v, want a *ConfigError for the built-in transport", err)
+	}
+}
+
+func TestStatusClasses(t *testing.T) {
+	cases := []struct {
+		answer string
+		want   error
+		code   int
+	}{
+		{"system-info-no-token", ErrUnauthorized, 401},
+		{"system-info-bad-token", ErrUnauthorized, 401},
+		{"virtual-folders-non-admin", ErrForbidden, 403},
+		{"route-missing", ErrNotFound, 404},
+	}
+	for _, tc := range cases {
+		t.Run(tc.answer, func(t *testing.T) {
+			r := replayAnswer(t, tc.answer)
+			_, err := newTestClient(t, r.srv.URL).Identity(t.Context())
+			if !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+			se, ok := errors.AsType[*StatusError](err)
+			if !ok {
+				t.Fatalf("err = %T, want *StatusError", err)
+			}
+			if se.Code != tc.code || se.Path != "/System/Info" || se.Method != http.MethodGet {
+				t.Errorf("StatusError = %+v", se)
+			}
+			if se.IsTransient() {
+				t.Error("a 4xx refusal reports transient")
+			}
+		})
+	}
+}
+
+func TestStatusErrorUnwrap(t *testing.T) {
+	cases := []struct {
+		want      error
+		code      int
+		transient bool
+	}{
+		{ErrRejected, 400, false},
+		{ErrUnauthorized, 401, false},
+		{ErrRejected, 408, true},
+		{ErrRejected, 415, false},
+		{ErrRejected, 429, true},
+		{ErrServerFailed, 500, true},
+		{ErrServerFailed, 501, false},
+		{ErrServerFailed, 503, true},
+		{nil, 302, false},
+		{nil, 600, false},
+	}
+	for _, tc := range cases {
+		t.Run(strconv.Itoa(tc.code), func(t *testing.T) {
+			e := &StatusError{Code: tc.code}
+			if got := e.Unwrap(); got != tc.want {
+				t.Errorf("Unwrap() = %v, want %v", got, tc.want)
+			}
+			if got := e.IsTransient(); got != tc.transient {
+				t.Errorf("IsTransient() = %v, want %v", got, tc.transient)
+			}
+		})
+	}
+}
+
+func TestReadsAreRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(loadAnswer(t, "system-info").Body))
+	}))
+	t.Cleanup(srv.Close)
+	if _, err := newTestClient(t, srv.URL).Identity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("calls = %d, want 2", got)
+	}
+}
+
+func TestMaxAttemptsOneOrLessDisablesRetries(t *testing.T) {
+	for _, n := range []int{1, 0, -5} {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				w.WriteHeader(http.StatusServiceUnavailable)
+			}))
+			t.Cleanup(srv.Close)
+			_, err := newTestClient(t, srv.URL, WithMaxAttempts(n)).Identity(t.Context())
+			if !errors.Is(err, ErrServerFailed) || !httpclient.IsTransient(err) {
+				t.Errorf("err = %v, want a transient ErrServerFailed", err)
+			}
+			if got := calls.Load(); got != 1 {
+				t.Errorf("calls = %d, want 1", got)
+			}
+		})
+	}
+}
+
+func TestRedirectIsNotFollowed(t *testing.T) {
+	var followed atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { followed.Store(true) }))
+	t.Cleanup(target.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/System/Info", http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+	_, err := newTestClient(t, srv.URL).Identity(t.Context())
+	se, ok := errors.AsType[*StatusError](err)
+	if !ok || se.Code != http.StatusFound {
+		t.Errorf("err = %v, want a 302 *StatusError", err)
+	}
+	if followed.Load() {
+		t.Error("the redirect was followed, carrying the key to another origin")
+	}
+}
+
+func TestBodyShapes(t *testing.T) {
+	info := loadAnswer(t, "system-info").Body
+	cases := []struct {
+		name   string
+		body   string
+		reason Reason
+		maxLen int64
+		large  bool
+	}{
+		{name: "empty", body: "", reason: ReasonEmpty},
+		{name: "whitespace", body: " \n\t", reason: ReasonEmpty},
+		{name: "trailing value", body: info + `{"Id":"x"}`, reason: ReasonTrailingData},
+		{name: "trailing page", body: info + "<html></html>", reason: ReasonTrailingData},
+		{name: "html page", body: "<html>login</html>", reason: ReasonNotJSON},
+		{name: "array", body: "[1,2]", reason: ReasonNotJSON},
+		{name: "ends mid value", body: info[:len(info)/2], reason: ReasonNotJSON},
+		{name: "over cap", body: info, maxLen: int64(len(info)) - 1, large: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newReplay(t, recordedAnswer{Status: 200, Body: tc.body})
+			var opts []Option
+			if tc.maxLen > 0 {
+				opts = append(opts, WithMaxBodyBytes(tc.maxLen))
+			}
+			_, err := newTestClient(t, r.srv.URL, opts...).Identity(t.Context())
+			if tc.large {
+				tl, ok := errors.AsType[*ResponseTooLargeError](err)
+				if !ok || tl.Limit != tc.maxLen {
+					t.Errorf("err = %v, want *ResponseTooLargeError with limit %d", err, tc.maxLen)
+				}
+				return
+			}
+			ua, ok := errors.AsType[*UnusableAnswerError](err)
+			if !ok || ua.Reason != tc.reason {
+				t.Errorf("err = %v, want *UnusableAnswerError %v", err, tc.reason)
+			}
+		})
+	}
+}
+
+func TestBodyAtCapDecodes(t *testing.T) {
+	info := loadAnswer(t, "system-info").Body
+	r := newReplay(t, recordedAnswer{Status: 200, Body: info})
+	if _, err := newTestClient(t, r.srv.URL, WithMaxBodyBytes(int64(len(info)))).Identity(t.Context()); err != nil {
+		t.Errorf("a body exactly at the cap: %v", err)
+	}
+}
+
+func TestKeyIsSentAsMediaBrowserToken(t *testing.T) {
+	r := replayAnswer(t, "system-info")
+	if _, err := newTestClient(t, r.srv.URL).Identity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sent := r.requests()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d requests, want 1", len(sent))
+	}
+	if want := `MediaBrowser Token="test-key"`; sent[0].Auth != want {
+		t.Errorf("Authorization = %q, want %q", sent[0].Auth, want)
+	}
+	if strings.Contains(sent[0].Path, testKeyText) {
+		t.Errorf("request target %q carries the key", sent[0].Path)
+	}
+}
+
+func TestIdentity(t *testing.T) {
+	r := replayAnswer(t, "system-info")
+	got, err := newTestClient(t, r.srv.URL).Identity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Identity{ID: "00000000000000000000000000000003", Name: "jellyfin-test", Version: "12.4.0"}
+	if *got != want {
+		t.Errorf("Identity = %+v, want %+v", *got, want)
+	}
+	if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != "/System/Info" {
+		t.Errorf("sent %+v, want one GET /System/Info", sent)
+	}
+}
+
+func TestIdentityRefusesIncompleteAnswer(t *testing.T) {
+	cases := map[string]string{
+		"empty object":  "{}",
+		"null":          "null",
+		"no id":         `{"ServerName":"x","Version":"12.4.0"}`,
+		"empty id":      `{"Id":"","ServerName":"x","Version":"12.4.0"}`,
+		"null id":       `{"Id":null,"ServerName":"x","Version":"12.4.0"}`,
+		"no name":       `{"Id":"a","Version":"12.4.0"}`,
+		"no version":    `{"Id":"a","ServerName":"x"}`,
+		"empty version": `{"Id":"a","ServerName":"x","Version":""}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := newReplay(t, recordedAnswer{Status: 200, Body: body})
+			got, err := newTestClient(t, r.srv.URL).Identity(t.Context())
+			ua, ok := errors.AsType[*UnusableAnswerError](err)
+			if !ok || ua.Reason != ReasonIncompleteIdentity {
+				t.Errorf("Identity = %+v, %v; want ReasonIncompleteIdentity", got, err)
+			}
+		})
+	}
+}
+
+func TestLibraries(t *testing.T) {
+	r := replayAnswer(t, "virtual-folders")
+	got, err := newTestClient(t, r.srv.URL).Libraries(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Library{
+		{Name: "Shows", CollectionType: "tvshows", Locations: []string{"/media/tv"}, ItemID: "00000000000000000000000000000004"},
+		{Name: "Movies", CollectionType: "movies", Locations: []string{"/media/movies"}, ItemID: "00000000000000000000000000000005"},
+	}
+	if !slices.EqualFunc(got, want, func(a, b Library) bool {
+		return a.Name == b.Name && a.CollectionType == b.CollectionType && a.ItemID == b.ItemID &&
+			slices.Equal(a.Locations, b.Locations)
+	}) {
+		t.Errorf("Libraries = %+v, want %+v", got, want)
+	}
+	if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != "/Library/VirtualFolders" {
+		t.Errorf("sent %+v, want one GET /Library/VirtualFolders", sent)
+	}
+}
+
+func TestLibrariesNonAdminIsForbidden(t *testing.T) {
+	r := replayAnswer(t, "virtual-folders-non-admin")
+	_, err := newTestClient(t, r.srv.URL).Libraries(t.Context())
+	if !errors.Is(err, ErrForbidden) {
+		t.Errorf("err = %v, want ErrForbidden", err)
+	}
+}
+
+func TestLibrariesShapes(t *testing.T) {
+	t.Run("virtual-folders-none", func(t *testing.T) {
+		r := replayAnswer(t, "virtual-folders-none")
+		got, err := newTestClient(t, r.srv.URL).Libraries(t.Context())
+		if err != nil || got == nil || len(got) != 0 {
+			t.Errorf("Libraries = %#v, %v; want an empty non-nil slice", got, err)
+		}
+	})
+	t.Run("virtual-folders-with-empty", func(t *testing.T) {
+		r := replayAnswer(t, "virtual-folders-with-empty")
+		got, err := newTestClient(t, r.srv.URL).Libraries(t.Context())
+		if err != nil || len(got) != 2 || got[1].Name != "Empty" || got[1].Locations == nil || len(got[1].Locations) != 0 {
+			t.Errorf("Libraries = %#v, %v; want Empty with empty, non-nil Locations", got, err)
+		}
+	})
+	const id = `"ItemId":"00000000000000000000000000000004"`
+	cases := []struct {
+		name, body string
+		reason     Reason
+	}{
+		{"null", "null", ReasonNotList},
+		{"object", "{}", ReasonNotJSON},
+		{"null library", `[{"Name":"Movies",` + id + `,"Locations":["/m"]},null]`, ReasonIncompleteLibrary},
+		{"no locations", `[{"Name":"Movies",` + id + `}]`, ReasonIncompleteLibrary},
+		{"null locations", `[{"Name":"Movies",` + id + `,"Locations":null}]`, ReasonIncompleteLibrary},
+		{"empty location", `[{"Name":"Movies",` + id + `,"Locations":["/m",""]}]`, ReasonIncompleteLibrary},
+		{"no name", `[{` + id + `,"Locations":["/m"]}]`, ReasonIncompleteLibrary},
+		{"no item id", `[{"Name":"Movies","Locations":["/m"]}]`, ReasonIncompleteLibrary},
+		{"empty item id", `[{"Name":"Movies","ItemId":"","Locations":["/m"]}]`, ReasonIncompleteLibrary},
+		{"short item id", `[{"Name":"Movies","ItemId":"a","Locations":["/m"]}]`, ReasonIncompleteLibrary},
+		{"upper-case item id", `[{"Name":"Movies","ItemId":"0000000000000000000000000000000A","Locations":["/m"]}]`, ReasonIncompleteLibrary},
+		{"non-hex item id", `[{"Name":"Movies","ItemId":"gggggggggggggggggggggggggggggggg","Locations":["/m"]}]`, ReasonIncompleteLibrary},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newReplay(t, recordedAnswer{Status: 200, Body: tc.body})
+			got, err := newTestClient(t, r.srv.URL).Libraries(t.Context())
+			ua, ok := errors.AsType[*UnusableAnswerError](err)
+			if !ok || ua.Reason != tc.reason {
+				t.Errorf("Libraries = %#v, %v; want %v", got, err, tc.reason)
+			}
+		})
+	}
+}
+
+func TestReportMediaUpdated(t *testing.T) {
+	for _, answer := range []string{"media-updated", "media-updated-unknown-path", "media-updated-non-admin"} {
+		t.Run(answer, func(t *testing.T) {
+			r := replayAnswer(t, answer)
+			err := newTestClient(t, r.srv.URL).ReportMediaUpdated(t.Context(), []MediaUpdate{
+				{Path: "/media/movies/Sample Movie (2020)/Sample Movie (2020).en.srt", Type: UpdateModified},
+				{Path: "/media/tv/Sample Show", Type: UpdateDeleted},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sent := r.requests()
+			if len(sent) != 1 {
+				t.Fatalf("sent %d requests, want 1", len(sent))
+			}
+			want := sentRequest{
+				Method: http.MethodPost,
+				Path:   "/Library/Media/Updated",
+				Auth:   `MediaBrowser Token="test-key"`,
+				Type:   "application/json",
+				Body: `{"Updates":[{"Path":"/media/movies/Sample Movie (2020)/Sample Movie (2020).en.srt","UpdateType":"Modified"},` +
+					`{"Path":"/media/tv/Sample Show","UpdateType":"Deleted"}]}`,
+			}
+			if sent[0] != want {
+				t.Errorf("sent %+v, want %+v", sent[0], want)
+			}
+		})
+	}
+}
+
+// TestReportMediaUpdatedSendsContentType replays what 12.4 answers the same
+// body without a Content-Type, so dropping the header fails the call.
+func TestReportMediaUpdatedSendsContentType(t *testing.T) {
+	accepted, refused := loadAnswer(t, "media-updated"), loadAnswer(t, "media-updated-body-no-content-type")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a := accepted
+		if r.Header.Get("Content-Type") != "application/json" {
+			a = refused
+		}
+		for k, v := range a.Headers {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(a.Status)
+		_, _ = io.WriteString(w, a.Body)
+	}))
+	t.Cleanup(srv.Close)
+	err := newTestClient(t, srv.URL).ReportMediaUpdated(t.Context(), []MediaUpdate{{Path: "/media/movies", Type: UpdateCreated}})
+	if err != nil {
+		t.Errorf("err = %v, want the recorded 204", err)
+	}
+}
+
+func TestReportMediaUpdatedNoToken(t *testing.T) {
+	r := replayAnswer(t, "media-updated-no-token")
+	err := newTestClient(t, r.srv.URL).ReportMediaUpdated(t.Context(), []MediaUpdate{{Path: "/media/movies", Type: UpdateCreated}})
+	if !errors.Is(err, ErrUnauthorized) {
+		t.Errorf("err = %v, want ErrUnauthorized", err)
+	}
+}
+
+func TestReportMediaUpdatedRefusesBeforeSending(t *testing.T) {
+	cases := map[string][]MediaUpdate{
+		"empty path":     {{Path: "", Type: UpdateCreated}},
+		"non-UTF-8 path": {{Path: "/media/caf\xe9.srt", Type: UpdateCreated}},
+		"zero type":      {{Path: "/media/movies"}},
+		"unknown type":   {{Path: "/media/movies", Type: "Renamed"}},
+		"second bad":     {{Path: "/media/movies", Type: UpdateCreated}, {Path: "/media/tv", Type: "created"}},
+	}
+	for name, updates := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := replayAnswer(t, "media-updated")
+			err := newTestClient(t, r.srv.URL).ReportMediaUpdated(t.Context(), updates)
+			if _, ok := errors.AsType[*ConfigError](err); !ok {
+				t.Errorf("err = %v, want a *ConfigError", err)
+			}
+			if n := len(r.requests()); n != 0 {
+				t.Errorf("sent %d requests, want 0", n)
+			}
+		})
+	}
+}
+
+func TestReportMediaUpdatedEmptySendsNothing(t *testing.T) {
+	r := replayAnswer(t, "media-updated")
+	if err := newTestClient(t, r.srv.URL).ReportMediaUpdated(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(r.requests()); n != 0 {
+		t.Errorf("sent %d requests, want 0", n)
+	}
+}
+
+func TestReportMediaUpdatedIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	err := newTestClient(t, srv.URL).ReportMediaUpdated(t.Context(), []MediaUpdate{{Path: "/media/movies", Type: UpdateCreated}})
+	if !errors.Is(err, ErrServerFailed) {
+		t.Errorf("err = %v, want ErrServerFailed", err)
+	}
+	if got := calls.Load(); got != 1 {
+		t.Errorf("calls = %d, want 1", got)
+	}
+}
+
+func TestBodyCutAfterValueIsATransportError(t *testing.T) {
+	info := loadAnswer(t, "system-info").Body
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(info)+10))
+		_, _ = io.WriteString(w, info+" ")
+	}))
+	t.Cleanup(srv.Close)
+	_, err := newTestClient(t, srv.URL, WithMaxAttempts(1)).Identity(t.Context())
+	te, ok := errors.AsType[*TransportError](err)
+	if !ok || !errors.Is(err, io.ErrUnexpectedEOF) || !te.IsTransient() {
+		t.Errorf("err = %v, want a transient *TransportError matching io.ErrUnexpectedEOF", err)
+	}
+}
+
+func TestWithOnRetry(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) < 3 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(loadAnswer(t, "system-info").Body))
+	}))
+	t.Cleanup(srv.Close)
+	closed := "http://" + closedAddr(t)
+	cases := []struct {
+		url  string
+		want []RetryEvent
+	}{
+		{srv.URL + "/jfbase-4242", []RetryEvent{
+			{Method: http.MethodGet, Path: "/System/Info", Attempt: 1, Status: 502},
+			{Method: http.MethodGet, Path: "/System/Info", Attempt: 2, Status: 502},
+		}},
+		{closed, []RetryEvent{{Method: http.MethodGet, Path: "/System/Info", Attempt: 1, Cause: httpclient.CauseRefused}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.want[0].Cause.String(), func(t *testing.T) {
+			var events []RetryEvent
+			hook := WithOnRetry(func(ev RetryEvent) { events = append(events, ev) })
+			_, _ = newTestClient(t, tc.url, hook, WithMaxAttempts(len(tc.want)+1)).Identity(t.Context())
+			if !slices.Equal(events, tc.want) {
+				t.Errorf("events = %+v, want %+v", events, tc.want)
+			}
+			for _, text := range []string{fmt.Sprintf("%+v", events), fmt.Sprintf("%#v", events)} {
+				for _, f := range []string{testKeyText, "jfbase-4242", strings.TrimPrefix(closed, "http://")} {
+					if strings.Contains(text, f) {
+						t.Errorf("an event renders %q: %s", f, text)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestWithTimeout(t *testing.T) {
+	cases := map[string][]Option{
+		"50ms":             {WithTimeout(50 * time.Millisecond)},
+		"zero is ignored":  {WithTimeout(50 * time.Millisecond), WithTimeout(0)},
+		"negative ignored": {WithTimeout(50 * time.Millisecond), WithTimeout(-time.Second)},
+	}
+	for name, opts := range cases {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+			t.Cleanup(srv.Close)
+			t.Cleanup(func() { close(release) })
+			start := time.Now()
+			_, err := newTestClient(t, srv.URL, append(opts, WithMaxAttempts(1))...).Identity(t.Context())
+			if _, ok := errors.AsType[*TransportError](err); !ok || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("err = %v, want a *TransportError matching context.DeadlineExceeded", err)
+			}
+			// The transport's own 15s header timeout would also end the call.
+			if elapsed := time.Since(start); elapsed > 5*time.Second {
+				t.Errorf("the call took %v, so the 50ms ceiling did not end it", elapsed)
+			}
+		})
+	}
+}
+
+func TestWithBaseDelayIgnoresNonPositive(t *testing.T) {
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte(loadAnswer(t, "system-info").Body))
+	}))
+	t.Cleanup(srv.Close)
+	start := time.Now()
+	if _, err := newTestClient(t, srv.URL, WithBaseDelay(0), WithBaseDelay(-time.Second)).Identity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// httpclient reads a non-positive delay as its 1s default, waiting at least 500ms.
+	if elapsed := time.Since(start); elapsed > 400*time.Millisecond {
+		t.Errorf("the retry took %v, so a non-positive delay replaced the 1ms one", elapsed)
+	}
+}
+
+func TestWithHTTPClient(t *testing.T) {
+	r := replayAnswer(t, "system-info")
+	var used atomic.Bool
+	hc := &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		used.Store(true)
+		return http.DefaultTransport.RoundTrip(req)
+	})}
+	if _, err := newTestClient(t, r.srv.URL, WithHTTPClient(hc)).Identity(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !used.Load() {
+		t.Error("the caller's http.Client was not used")
+	}
+}
+
+func TestWithHTTPClientRefusesRedirects(t *testing.T) {
+	for _, code := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		t.Run(strconv.Itoa(code), func(t *testing.T) {
+			var posts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				posts.Add(1)
+				http.Redirect(w, r, "/again"+r.URL.Path, code)
+			}))
+			t.Cleanup(srv.Close)
+			hc := &http.Client{}
+			err := newTestClient(t, srv.URL, WithHTTPClient(hc)).RefreshItem(t.Context(), movieID)
+			if se, ok := errors.AsType[*StatusError](err); !ok || se.Code != code {
+				t.Errorf("err = %v, want a %d *StatusError", err, code)
+			}
+			if got := posts.Load(); got != 1 {
+				t.Errorf("POSTs = %d, want 1", got)
+			}
+			if hc.CheckRedirect != nil {
+				t.Error("the caller's http.Client was changed")
+			}
+		})
+	}
+}
+
+func TestWritesRefuseAnOtherSuccess(t *testing.T) {
+	page := recordedAnswer{Status: 200, Headers: map[string]string{"Content-Type": "text/html"}, Body: "<html>sign in</html>"}
+	writes := map[string]func(*Client) error{
+		"RefreshItem": func(c *Client) error { return c.RefreshItem(t.Context(), movieID) },
+		"ReportMediaUpdated": func(c *Client) error {
+			return c.ReportMediaUpdated(t.Context(), []MediaUpdate{{Path: "/media/movies", Type: UpdateCreated}})
+		},
+	}
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) {
+			err := write(newTestClient(t, newReplay(t, page).srv.URL))
+			if se, ok := errors.AsType[*StatusError](err); !ok || se.Code != 200 {
+				t.Errorf("err = %v, want a 200 *StatusError", err)
+			}
+		})
+	}
+}
+
+// Not parallel: it replaces the process-wide http.DefaultTransport with one
+// that skips verification, as another package in the process might.
+func TestBuiltInTransportVerifiesTLS(t *testing.T) {
+	var served atomic.Bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { served.Store(true) }))
+	t.Cleanup(srv.Close)
+	saved := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = saved })
+	insecure, ok := saved.(*http.Transport)
+	if !ok {
+		t.Fatal("http.DefaultTransport is not an *http.Transport")
+	}
+	insecure = insecure.Clone()
+	insecure.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	http.DefaultTransport = insecure
+	_, err := newTestClient(t, srv.URL, WithMaxAttempts(1)).Identity(t.Context())
+	if te, ok := errors.AsType[*TransportError](err); !ok || te.Cause != httpclient.CauseTLS {
+		t.Errorf("err = %v, want a *TransportError with cause tls", err)
+	}
+	if served.Load() {
+		t.Error("the request reached a server whose certificate nothing vouches for")
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestPlaintextURLWarning(t *testing.T) {
+	cases := []struct {
+		url  string
+		warn bool
+	}{
+		{"http://jellyfin.example:8096", true},
+		{"http://192.0.2.10:8096", true},
+		{"https://jellyfin.example", false},
+		{"http://localhost:8096", false},
+		{"http://127.0.0.1:8096", false},
+		{"http://[::1]:8096", false},
+		{"http://jellyfin:8096", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.url, func(t *testing.T) {
+			var buf bytes.Buffer
+			if _, err := New(tc.url, testKey, WithLogger(slog.New(slog.NewTextHandler(&buf, nil)))); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(buf.String(), "unencrypted"); got != tc.warn {
+				t.Errorf("warned = %v, want %v (log %q)", got, tc.warn, buf.String())
+			}
+		})
+	}
+}

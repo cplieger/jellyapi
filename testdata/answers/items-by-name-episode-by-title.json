@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000205&SearchTerm=Pilot&IncludeItemTypes=Episode&Fields=Path: an Episode search for the episode title \"Pilot\", with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Pilot\",\"ServerId\":\"00000000000000000000000000000200\",\"Id\":\"00000000000000000000000000000206\",\"Container\":\"mkv\",\"PremiereDate\":\"1994-07-07T00:00:00.0000000Z\",\"Path\":\"/media/tv/Titled Show/Season 01/Titled Show - S01E01.mkv\",\"ChannelId\":null,\"RunTimeTicks\":30000000,\"ProductionYear\":1994,\"IndexNumber\":1,\"ParentIndexNumber\":1,\"IsFolder\":false,\"Type\":\"Episode\",\"SeriesName\":\"Titled Show\",\"SeriesId\":\"00000000000000000000000000000204\",\"SeasonId\":\"00000000000000000000000000000203\",\"SeasonName\":\"Season 1\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000207\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000207\":\"V00000fQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQfQ\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"}],\"TotalRecordCount\":1,\"StartIndex\":0}"
+}

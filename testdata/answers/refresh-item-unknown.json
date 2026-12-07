@@ -1,0 +1,10 @@
+{
+ "request": "POST /Items/00000000000000000000000000000099/Refresh: a refresh of an id the server does not hold, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 404,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"type\":\"https://tools.ietf.org/html/rfc9110#section-15.5.5\",\"title\":\"Not Found\",\"status\":404,\"traceId\":\"00-f34f191dd5624c858520c9ee7ef38837-ff0409e0a3e28247-00\"}"
+}
