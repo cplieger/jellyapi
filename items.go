@@ -179,11 +179,10 @@ func (s *wireStream) stream() (MediaStream, bool) {
 // ItemsByName runs Jellyfin's partial-name search (SearchTerm) under one
 // library for kinds, all five Kind constants when none. It matches each item's
 // own name, so an episode is found by its title. Every hit comes back
-// unfiltered: Jellyfin ignores Path=, and a library filters only when the
-// server's filter misleads (plexapi's ItemsByFile: file= matches a substring).
-// A search counts at most 100 candidates, so a count of 100 comes with a
-// Capped *[ShortAnswerError]: list with [Client.ItemsUnder] instead. A name
-// with no letter or digit is a *[ConfigError]; the rest is as [Client.ItemsUnder].
+// unfiltered: Jellyfin ignores Path=. A search counts at most 100 candidates,
+// so a count of 100 comes with a Capped *[ShortAnswerError]: list with
+// [Client.ItemsUnder] instead. A name with no letter or digit is a
+// *[ConfigError]; the rest is as [Client.ItemsUnder].
 func (c *Client) ItemsByName(ctx context.Context, libraryID, name string, kinds ...ItemKind) ([]Item, error) {
 	if !validID(libraryID) {
 		return nil, &ConfigError{Input: "library id", Rule: idRule}
@@ -205,12 +204,12 @@ func (c *Client) ItemsByName(ctx context.Context, libraryID, name string, kinds 
 
 // ItemsUnder lists every item of kinds, all five Kind constants when none,
 // anywhere under parentID: a library's id ([Library.ItemID]) or a series' id,
-// which reaches its episodes without their titles. A short answer is a
+// which reaches its episodes without their titles. A virtual item, such as a
+// missing episode with no file, is left out. A short answer is a
 // *[ShortAnswerError], no count an *[UnusableAnswerError], an empty non-nil
 // slice a counted zero, an unknown parent [ErrRejected] and a bad argument a
-// *[ConfigError]. Any valid key may read. The answer is read to the body cap
-// ([WithMaxBodyBytes], 4 MB by default, about 5,000 items); a larger one is a
-// *[ResponseTooLargeError], so list a series rather than a large library.
+// *[ConfigError]. Any valid key may read. An answer over the body cap
+// ([WithMaxBodyBytes], 4 MB, about 5,000 items) is a *[ResponseTooLargeError].
 func (c *Client) ItemsUnder(ctx context.Context, parentID string, kinds ...ItemKind) ([]Item, error) {
 	if !validID(parentID) {
 		return nil, &ConfigError{Input: "parent id", Rule: idRule}
@@ -245,15 +244,13 @@ func includeTypes(kinds []ItemKind) (string, error) {
 }
 
 // ItemsByID reads the items with ids, each once, with their media sources and
-// streams. If TotalRecordCount equals the items read, a missing id is one this
-// key's user cannot read or an alternate version's [MediaSource.ID]; fewer come
-// with a *[ShortAnswerError]. No count, or an unasked or repeated item, is an
-// *[UnusableAnswerError], a malformed id a *[ConfigError]; no ids sends nothing.
-// Any valid key may read. An answer over the body cap (about 15 KB a video
-// item) is a *[ResponseTooLargeError]; past about 200 ids the request line
-// passes Kestrel's 8 KB default, and such a call ends at its deadline with a
-// *[TransportError] rather than [ErrRejected]. Send at most about 200 ids per
-// call.
+// streams. If TotalRecordCount equals the items read, a missing id is one the
+// server does not hold, a virtual item such as a missing episode, one this
+// key's user cannot read or an alternate version's [MediaSource.ID]; fewer
+// come with a *[ShortAnswerError]. No count, or an unasked or repeated item, is
+// an *[UnusableAnswerError], a malformed id a *[ConfigError]; no ids sends
+// nothing. Any valid key may read. An answer over the body cap (about 15 KB a
+// video item) is a *[ResponseTooLargeError]; send at most about 200 ids a call.
 func (c *Client) ItemsByID(ctx context.Context, ids ...string) ([]Item, error) {
 	asked := make(map[string]bool, len(ids))
 	order := make([]string, 0, len(ids))
@@ -290,8 +287,13 @@ type itemsRead struct {
 
 // items reads GET /Items and judges the answer against its count.
 func (c *Client) items(ctx context.Context, r itemsRead) ([]Item, error) {
+	// IsMissing=false is 12.4's IsVirtualItem filter. It leaves out a missing
+	// episode a metadata plugin adds, whose lack of a file would make item
+	// refuse the whole answer:
+	// https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Item/BaseItemRepository.TranslateQuery.cs#L1005
+	ep := endpoint{route: itemsRoute, query: r.query + "&IsMissing=false"}
 	var wire *wireItems
-	if err := c.do(ctx, http.MethodGet, endpoint{route: itemsRoute, query: r.query}, nil, isOK, &wire); err != nil {
+	if err := c.do(ctx, http.MethodGet, ep, nil, isOK, &wire); err != nil {
 		return nil, err
 	}
 	unusable := func(r Reason) error {

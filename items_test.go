@@ -139,7 +139,7 @@ func TestItemsByName(t *testing.T) {
 					t.Errorf("%s carries sources the search did not ask for", it.Name)
 				}
 			}
-			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&" + tc.query + "&Fields=Path"
+			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&" + tc.query + "&Fields=Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -176,7 +176,7 @@ func TestItemsByNameNoHit(t *testing.T) {
 			if err != nil || got == nil || len(got) != 0 {
 				t.Errorf("ItemsByName = %#v, %v; want an empty non-nil slice and no error", got, err)
 			}
-			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&SearchTerm=" + tc.term + "&IncludeItemTypes=Movie&Fields=Path"
+			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&SearchTerm=" + tc.term + "&IncludeItemTypes=Movie&Fields=Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -340,7 +340,7 @@ func TestItemsUnder(t *testing.T) {
 					t.Errorf("%s carries sources the listing did not ask for", it.Name)
 				}
 			}
-			want := "/Items?Recursive=true&ParentId=" + tc.parent + "&IncludeItemTypes=" + tc.types + "&Fields=Path"
+			want := "/Items?Recursive=true&ParentId=" + tc.parent + "&IncludeItemTypes=" + tc.types + "&Fields=Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -422,7 +422,7 @@ func TestItemsByIDStreams(t *testing.T) {
 	if !slices.Equal(src.Streams, want) {
 		t.Errorf("streams =\n%+v\nwant\n%+v", src.Streams, want)
 	}
-	wantSent := "/Items?Ids=" + movieID + "&Fields=MediaStreams,MediaSources,Path"
+	wantSent := "/Items?Ids=" + movieID + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false"
 	if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != wantSent {
 		t.Errorf("sent %+v, want one GET %s", sent, wantSent)
 	}
@@ -485,7 +485,7 @@ func TestItemsByID(t *testing.T) {
 			if !slices.Equal(sources, tc.sources) {
 				t.Errorf("source counts = %v, want %v", sources, tc.sources)
 			}
-			want := "/Items?Ids=" + tc.sentIDs + "&Fields=MediaStreams,MediaSources,Path"
+			want := "/Items?Ids=" + tc.sentIDs + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
