@@ -11,7 +11,7 @@ This page lists the errors jellyapi returns and when it retries a request, for d
 - An answer over the body cap is a `*ResponseTooLargeError`.
 - An item listing holding fewer items than its record count, or a name search that reached the 100-candidate limit, is a `*ShortAnswerError`. It is returned beside the items read, and an item missing from them is not known to be absent.
 - A base URL, key, id, name, kind or update refused before anything is sent is a `*ConfigError`.
-- Every error type has `IsTransient`, which reports whether trying again can help.
+- Every error type has `IsTransient`, which reports whether trying again can help. A `*StatusError` reports the statuses httpclient's `Do` retries by default, which are those under [Retries](#retries) less 429: httpclient retries a 429 only through its rate-limit option, which honors `Retry-After`.
 
 ## Retries
 

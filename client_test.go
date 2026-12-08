@@ -137,10 +137,12 @@ func TestStatusErrorUnwrap(t *testing.T) {
 		{ErrUnauthorized, 401, false},
 		{ErrRejected, 408, true},
 		{ErrRejected, 415, false},
-		{ErrRejected, 429, true},
+		{ErrRejected, 429, false},
 		{ErrServerFailed, 500, true},
 		{ErrServerFailed, 501, false},
+		{ErrServerFailed, 502, true},
 		{ErrServerFailed, 503, true},
+		{ErrServerFailed, 504, true},
 		{nil, 302, false},
 		{nil, 600, false},
 	}

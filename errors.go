@@ -20,7 +20,9 @@ var (
 	ErrForbidden = errors.New("jellyfin API key lacks the permission for this route")
 	// ErrNotFound is a 404: the server, or whatever answered at the base URL,
 	// does not serve the route, or holds no item with the id a route names.
-	// A wrong base URL path answers this way.
+	// A wrong base URL path answers this way only from a server with no base
+	// URL setting; one with the setting redirects a path outside it, which is
+	// a *StatusError with a 3xx Code.
 	ErrNotFound = errors.New("jellyfin does not serve this route or holds no such item")
 	// ErrRejected is any other 4xx: the server refused the request itself.
 	ErrRejected = errors.New("jellyfin rejected the request")
@@ -40,8 +42,8 @@ var (
 // StatusError is an answer whose status the call does not accept, after any
 // retries are spent. errors.Is matches it against the class sentinel for its
 // status ([ErrUnauthorized], [ErrForbidden], [ErrNotFound], [ErrRejected],
-// [ErrServerFailed]); a 1xx or 3xx (redirects are never followed) matches
-// none.
+// [ErrServerFailed]); a 1xx, a 2xx the call does not accept or a 3xx
+// (redirects are never followed) matches none.
 type StatusError struct {
 	Method string
 	// Path is the route the call sent, which never holds the API key.
@@ -76,9 +78,11 @@ func (e *StatusError) Unwrap() error {
 	return nil
 }
 
-// IsTransient reports whether [httpclient.IsRetryableStatus] retries the status.
+// IsTransient reports whether [httpclient.Do] retries e by default:
+// [httpclient.IsRetryableStatus] less 429, which only a rate-limit option
+// retries.
 func (e *StatusError) IsTransient() bool {
-	return httpclient.IsRetryableStatus(e.Code)
+	return e.Code != http.StatusTooManyRequests && httpclient.IsRetryableStatus(e.Code)
 }
 
 // TransportError is a request that got no complete answer: the connection
@@ -161,8 +165,9 @@ const (
 	ReasonIncompleteIdentity
 	// ReasonNotList is an answer whose list is null or missing.
 	ReasonNotList
-	// ReasonIncompleteLibrary is a library answer holding a null library or
-	// one lacking its name, a well-formed id or its folder list.
+	// ReasonIncompleteLibrary is a library answer holding a null library, one
+	// lacking its name, a well-formed id or its folder list, or one holding an
+	// empty folder path.
 	ReasonIncompleteLibrary
 	// ReasonNoCount is an item listing with no TotalRecordCount, so whether
 	// it holds every match is unknown.
@@ -192,7 +197,7 @@ func (r Reason) String() string {
 	case ReasonNotList:
 		return "the answer's list is null or missing"
 	case ReasonIncompleteLibrary:
-		return "a library lacks its name, id or folder list"
+		return "a library lacks its name, id or folder list, or holds an empty folder path"
 	case ReasonNoCount:
 		return "the item listing carries no record count"
 	case ReasonCountMismatch:
@@ -247,7 +252,8 @@ func (e *ShortAnswerError) Error() string {
 func (*ShortAnswerError) IsTransient() bool { return false }
 
 // ConfigError is a refusal before anything is sent: [New] refusing its base
-// URL, key, CA or transport, or a call refusing its arguments. It names the input and the rule it breaks, never the value.
+// URL, key, CA or transport, or a call refusing its arguments. It names the
+// input and the rule it breaks, never the value.
 type ConfigError struct {
 	Input string
 	Rule  string

@@ -324,3 +324,42 @@ func TestStatusErrorRendersNoServerText(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", err, want)
 	}
 }
+
+// TestReasonText pins each Reason's text, which every UnusableAnswerError
+// message carries, so a swapped or missing arm fails.
+func TestReasonText(t *testing.T) {
+	want := map[Reason]string{
+		ReasonEmpty:              "the body carries no JSON value",
+		ReasonTrailingData:       "the body carries data after its JSON value",
+		ReasonNotJSON:            "the body is not the JSON this route answers",
+		ReasonIncompleteIdentity: "the answer lacks the server's id, name or version",
+		ReasonNotList:            "the answer's list is null or missing",
+		ReasonIncompleteLibrary:  "a library lacks its name, id or folder list, or holds an empty folder path",
+		ReasonNoCount:            "the item listing carries no record count",
+		ReasonCountMismatch:      "the item listing's count disagrees with its items",
+		ReasonIncompleteItem:     "an item lacks a field it is read by",
+		ReasonUnaskedItem:        "the answer holds an item that was not asked for",
+		0:                        "the answer is unusable",
+		ReasonUnaskedItem + 1:    "the answer is unusable",
+	}
+	for r := Reason(0); r <= ReasonUnaskedItem+1; r++ {
+		if got := r.String(); got != want[r] {
+			t.Errorf("Reason(%d).String() = %q, want %q", int(r), got, want[r])
+		}
+	}
+}
+
+func TestShortAnswerErrorText(t *testing.T) {
+	cases := []struct {
+		err  *ShortAnswerError
+		want string
+	}{
+		{&ShortAnswerError{Method: "GET", Path: "/Items", Read: 1, Total: 2}, "jellyfin GET /Items: short answer: 1 of 2 items"},
+		{&ShortAnswerError{Method: "GET", Path: "/Items", Read: 100, Total: 100, Capped: true}, "jellyfin GET /Items: short answer: the search stopped at 100 candidates"},
+	}
+	for _, tc := range cases {
+		if got := tc.err.Error(); got != tc.want {
+			t.Errorf("Error() = %q, want %q", got, tc.want)
+		}
+	}
+}
