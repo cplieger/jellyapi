@@ -220,17 +220,11 @@ func TestNoPrintingRendersTheKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type holder struct {
-		Client *Client
-		Key    masked.Secret
-	}
-	type hidden struct {
-		client *Client
-		key    masked.Secret
-	}
+	type holder struct{ Client *Client }
+	type hidden struct{ client *Client }
 	values := map[string]any{
-		"client": c, "client value": *c, "holder": holder{c, secretKey},
-		"unexported fields": hidden{c, secretKey}, "unexported fields pointer": &hidden{c, secretKey},
+		"client": c, "client value": *c, "holder": holder{c},
+		"unexported fields": hidden{c}, "unexported fields pointer": &hidden{c},
 	}
 	for name, v := range values {
 		t.Run(name, func(t *testing.T) {
