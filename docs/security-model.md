@@ -9,7 +9,7 @@ This page lists every rule jellyapi follows to keep the API key and the server's
 - `New` accepts only an `http://` or `https://` base URL with a host name. It refuses one carrying user information, a query or a fragment.
 - Redirects are refused, also on a client passed with `WithHTTPClient`. Go forwards the `Authorization` header to a redirect on the same host or one of its subdomains, and a `307` or `308` would send a write again. Jellyfin redirects a request outside its configured base path, so a base URL with the wrong path ends in a refused redirect.
 - The built-in transport requires TLS 1.2 or later and verifies the certificate against the OS store or the CA from `WithCACertPEM`. It does so whatever TLS settings another package gave Go's default transport. Your code reads the PEM file, and verification stays on. A PEM holding no usable certificate is a `*ConfigError`.
-- The built-in transport sends through the proxy that `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` name, as Go's default transport does. Over a plain `http://` base URL the key then reaches that proxy unencrypted, so list a local server in `NO_PROXY`.
+- The built-in transport reads no environment variable and connects to the server directly, `HTTP_PROXY` and `HTTPS_PROXY` included. It sends through a proxy only when you pass one with `WithProxy`. Over a plain `http://` base URL the key then reaches that proxy unencrypted, so keep a local server out of the proxy, for example by listing it in `NO_PROXY`.
 - `New` logs a warning when the base URL is plain `http://` to a host that is not local. It treats `localhost`, a loopback address and a hostname without a dot, such as the container name `jellyfin`, as local.
 - The key is a [masked](https://github.com/cplieger/go/tree/main/masked) `Secret`. Printing, logging or JSON-encoding the key renders `[redacted]`. Printing or logging a `Client`, or a struct holding a `Client` or the key, never shows the key. Your code calls `Reveal` where it stores the key.
 - No error renders the key, the base URL or a path you passed. An error names the method, the route and the rule or cause that failed.
@@ -20,6 +20,6 @@ This page lists every rule jellyapi follows to keep the API key and the server's
 
 ## Your own HTTP client
 
-A client you pass with `WithHTTPClient` replaces the built-in transport. jellyapi copies it and sets its redirect policy, but that client must verify TLS itself. `New` refuses `WithCACertPEM` alongside it.
+A client you pass with `WithHTTPClient` replaces the built-in transport. jellyapi copies it and sets its redirect policy, but that client must verify TLS itself. `New` refuses `WithCACertPEM` and `WithProxy` alongside it, so set your client's proxy on its own transport.
 
 jellyapi sends a write once. Your client's transport may still send a request again. Go's HTTP/2 transport may too, when the server refuses a stream before processing it.

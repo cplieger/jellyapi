@@ -51,6 +51,7 @@ type options struct {
 	httpClient *http.Client
 	logger     *slog.Logger
 	onRetry    func(RetryEvent)
+	proxy      func(*http.Request) (*url.URL, error)
 	caPEM      []byte
 	timeout    time.Duration
 	attempts   int
@@ -62,8 +63,8 @@ type options struct {
 // WithHTTPClient supplies a caller-owned *http.Client, replacing the built-in
 // transport: no retry, CA pinning or TLS policy is installed, and its
 // round-tripper may itself send a request again. The client is copied and the
-// copy refuses every redirect. Passing it with [WithCACertPEM] is an error at
-// construction.
+// copy refuses every redirect. Passing it with [WithCACertPEM] or a non-nil
+// [WithProxy] is an error at construction.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(o *options) { o.httpClient = hc }
 }
@@ -74,6 +75,16 @@ func WithHTTPClient(hc *http.Client) Option {
 // client owns TLS.
 func WithCACertPEM(pem []byte) Option {
 	return func(o *options) { o.caPEM, o.caSet = pem, true }
+}
+
+// WithProxy sends the built-in transport's requests through the proxy fn
+// names, asked before each request; a nil URL dials direct. Without it, or
+// with a nil fn, the transport dials the server direct and reads no
+// environment. httpclient.ProxyFunc builds fn from proxy settings. A non-nil
+// fn with [WithHTTPClient], whose client owns its transport, is an error at
+// construction.
+func WithProxy(fn func(*http.Request) (*url.URL, error)) Option {
+	return func(o *options) { o.proxy = fn }
 }
 
 // WithMaxAttempts sets the total number of attempts per read, the first
@@ -166,11 +177,11 @@ func WithMaxBodyBytes(n int64) Option {
 // New validates baseURL (http or https, a host, no query or fragment; a path
 // such as /jellyfin is the server's base URL setting) and the key, sent as
 // Authorization: MediaBrowser Token="...". Unless [WithHTTPClient] replaces
-// it, the transport trusts the OS store or the [WithCACertPEM] CA, bounds each
-// attempt's response headers, and retries reads on the statuses
-// [httpclient.IsRetryableStatus] accepts and on transient transport errors.
-// Every client, a [WithHTTPClient] one included, refuses every redirect. A
-// refused input is a *[ConfigError], rendering neither the URL nor the key.
+// it, the transport trusts the OS store or the [WithCACertPEM] CA, dials
+// direct unless [WithProxy] names a proxy, bounds each attempt's headers, and
+// retries reads on [httpclient.IsRetryableStatus] statuses and transient
+// transport errors. Every client, a [WithHTTPClient] one included, refuses
+// every redirect. A refused input is a *[ConfigError] naming no URL or key.
 func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 	parsed, err := parseBaseURL(baseURL)
 	if err != nil {
@@ -192,6 +203,9 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 	}
 	if o.httpClient != nil && o.caSet {
 		return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it has no effect with WithHTTPClient, whose client owns TLS"}
+	}
+	if o.httpClient != nil && o.proxy != nil {
+		return nil, &ConfigError{Input: "proxy", Rule: "it has no effect with WithHTTPClient, whose client owns its transport"}
 	}
 
 	var hc *http.Client
@@ -230,6 +244,11 @@ func parseBaseURL(raw string) (*url.URL, error) {
 	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, urlError("it must not carry a query or fragment")
 	}
+	// Cleaned once, escapes kept: do appends each route verbatim, so no
+	// route is path-cleaned out of the base path.
+	u = u.JoinPath()
+	u.Path = strings.TrimSuffix(u.Path, "/")
+	u.RawPath = strings.TrimSuffix(u.RawPath, "/")
 	return u, nil
 }
 
@@ -254,25 +273,10 @@ func checkToken(token string) error {
 }
 
 func newHTTPClient(o *options) (*http.Client, error) {
-	// CATransport clones the default transport too, so once this clone
-	// succeeds its only failure is the PEM.
-	base, err := httpclient.CloneDefaultTransport()
+	base, err := newBaseTransport(o)
 	if err != nil {
-		return nil, &ConfigError{Input: "built-in transport", Rule: "http.DefaultTransport is not an *http.Transport; pass WithHTTPClient"}
+		return nil, err
 	}
-	if o.caSet {
-		base, err = httpclient.CATransport(o.caPEM)
-		if err != nil {
-			return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it holds no usable certificate"}
-		}
-	} else {
-		// The clone keeps whatever TLS config http.DefaultTransport holds, an
-		// InsecureSkipVerify set by another package included; the key goes only
-		// to a server the OS store vouches for.
-		base.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
-	}
-	base.ResponseHeaderTimeout = perAttemptHeaderTimeout
-
 	// TransportConfig reads MaxAttempts 0 as "take the default 3", so a caller
 	// asking for no retries (n < 1) maps to -1, which tries once.
 	attempts := o.attempts
@@ -284,6 +288,29 @@ func newHTTPClient(o *options) (*http.Client, error) {
 		BaseDelay:   o.baseDelay,
 		OnRetry:     retryHook(o.onRetry),
 	}), nil
+}
+
+func newBaseTransport(o *options) (*http.Transport, error) {
+	// CATransport clones the default transport too, so once this clone
+	// succeeds its only failure is the PEM.
+	proxy := httpclient.WithProxy(o.proxy)
+	base, err := httpclient.CloneDefaultTransport(proxy)
+	if err != nil {
+		return nil, &ConfigError{Input: "built-in transport", Rule: "http.DefaultTransport is not an *http.Transport; pass WithHTTPClient"}
+	}
+	if o.caSet {
+		base, err = httpclient.CATransport(o.caPEM, proxy)
+		if err != nil {
+			return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it holds no usable certificate"}
+		}
+	} else {
+		// The clone keeps whatever TLS config http.DefaultTransport holds, an
+		// InsecureSkipVerify set by another package included; the key goes only
+		// to a server the OS store vouches for.
+		base.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	}
+	base.ResponseHeaderTimeout = perAttemptHeaderTimeout
+	return base, nil
 }
 
 // warnIfPlaintextURL warns once when the server URL is http:// to a host that
@@ -328,7 +355,9 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	if sent == "" {
 		sent = route
 	}
-	target := c.baseURL.JoinPath(sent)
+	target := *c.baseURL
+	target.Path += sent
+	target.RawPath = c.baseURL.EscapedPath() + sent
 	target.RawQuery = ep.query
 
 	var reader io.Reader = http.NoBody
