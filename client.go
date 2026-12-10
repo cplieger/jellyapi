@@ -344,7 +344,9 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	if sent == "" {
 		sent = route
 	}
-	target := c.baseURL.JoinPath(sent)
+	target := *c.baseURL
+	target.Path = strings.TrimSuffix(target.Path, "/") + sent
+	target.RawPath = ""
 	target.RawQuery = ep.query
 
 	var reader io.Reader = http.NoBody
