@@ -70,14 +70,28 @@ func TestNewRefusesBadInput(t *testing.T) {
 }
 
 func TestNewAcceptsBasePath(t *testing.T) {
-	r := replayAnswer(t, "system-info")
-	c := newTestClient(t, r.srv.URL+"/jellyfin")
-	if _, err := c.Identity(t.Context()); err != nil {
-		t.Fatal(err)
+	cases := []struct{ base, want string }{
+		{"", "/System/Info"},
+		{"/", "/System/Info"},
+		{"/jellyfin", "/jellyfin/System/Info"},
+		{"/jellyfin/", "/jellyfin/System/Info"},
+		{"/jellyfin//", "/jellyfin/System/Info"},
+		{"/a/../jellyfin", "/jellyfin/System/Info"},
+		{"/jellyfin/./x", "/jellyfin/x/System/Info"},
+		{"/jelly%2Ffin", "/jelly%2Ffin/System/Info"},
+		{"/my%20lib", "/my%20lib/System/Info"},
 	}
-	sent := r.requests()
-	if len(sent) != 1 || sent[0].Path != "/jellyfin/System/Info" {
-		t.Errorf("sent %+v, want one GET /jellyfin/System/Info", sent)
+	for _, tc := range cases {
+		t.Run(tc.base, func(t *testing.T) {
+			r := replayAnswer(t, "system-info")
+			c := newTestClient(t, r.srv.URL+tc.base)
+			if _, err := c.Identity(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if sent := r.requests(); len(sent) != 1 || sent[0].Path != tc.want {
+				t.Errorf("sent %+v, want one GET %s", sent, tc.want)
+			}
+		})
 	}
 }
 
@@ -718,10 +732,15 @@ func newTestProxy(t *testing.T) (*url.URL, func() []string) {
 	}
 }
 
+func testCAPEM(t *testing.T) []byte {
+	t.Helper()
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+}
+
 func TestWithProxySendsThroughTheProxy(t *testing.T) {
-	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler())
-	t.Cleanup(tlsSrv.Close)
-	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tlsSrv.Certificate().Raw})
+	caPEM := testCAPEM(t)
 	cases := []struct {
 		name string
 		opts []Option
@@ -743,7 +762,8 @@ func TestWithProxySendsThroughTheProxy(t *testing.T) {
 	}
 }
 
-// Not parallel: it sets the process environment.
+// net/http reads the proxy environment once per process, so an earlier
+// test's request hides it from the live half; the Proxy field check does not.
 func TestNoProxyIgnoresTheEnvironment(t *testing.T) {
 	proxyURL, seen := newTestProxy(t)
 	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
@@ -757,6 +777,15 @@ func TestNoProxyIgnoresTheEnvironment(t *testing.T) {
 	}
 	if got := seen(); len(got) != 0 {
 		t.Errorf("the environment's proxy saw %q, want no request", got)
+	}
+	for name, o := range map[string]*options{"OS store": {}, "pinned CA": {caPEM: testCAPEM(t), caSet: true}} {
+		tr, err := newBaseTransport(o)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if tr.Proxy != nil {
+			t.Errorf("%s: the built-in transport has a Proxy, want none without WithProxy", name)
+		}
 	}
 }
 
