@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -54,6 +57,7 @@ func TestNewRefusesBadInput(t *testing.T) {
 		{"key with backslash", "http://jellyfin.example", `a\b`, nil},
 		{"key with newline", "http://jellyfin.example", "a\nb", nil},
 		{"CA with a caller's client", "https://jellyfin.example", testKeyText, []Option{WithHTTPClient(&http.Client{}), WithCACertPEM([]byte("not a pem"))}},
+		{"proxy with a caller's client", "https://jellyfin.example", testKeyText, []Option{WithHTTPClient(&http.Client{}), WithProxy(http.ProxyURL(&url.URL{Scheme: "http", Host: "proxy.example:3128"}))}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -678,6 +682,81 @@ func TestBuiltInTransportVerifiesTLS(t *testing.T) {
 	}
 	if served.Load() {
 		t.Error("the request reached a server whose certificate nothing vouches for")
+	}
+}
+
+// unresolvableServer is a base URL no resolver answers (RFC 6761), so a
+// request reaches it only through a proxy.
+const unresolvableServer = "http://jellyfin.invalid:8096"
+
+// newTestProxy is a forward proxy that answers every request with the
+// recorded system-info answer and reports the host each request named.
+func newTestProxy(t *testing.T) (*url.URL, func() []string) {
+	t.Helper()
+	a := loadAnswer(t, "system-info")
+	var mu sync.Mutex
+	var hosts []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hosts = append(hosts, r.Host)
+		mu.Unlock()
+		for k, v := range a.Headers {
+			w.Header().Set(k, v)
+		}
+		w.WriteHeader(a.Status)
+		_, _ = io.WriteString(w, a.Body)
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(hosts)
+	}
+}
+
+func TestWithProxySendsThroughTheProxy(t *testing.T) {
+	tlsSrv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(tlsSrv.Close)
+	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: tlsSrv.Certificate().Raw})
+	cases := []struct {
+		name string
+		opts []Option
+	}{
+		{"OS store", nil},
+		{"pinned CA", []Option{WithCACertPEM(caPEM)}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			proxyURL, seen := newTestProxy(t)
+			opts := append([]Option{WithProxy(http.ProxyURL(proxyURL)), WithMaxAttempts(1), WithLogger(slog.New(slog.DiscardHandler))}, tc.opts...)
+			if _, err := newTestClient(t, unresolvableServer, opts...).Identity(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if got := seen(); !slices.Equal(got, []string{"jellyfin.invalid:8096"}) {
+				t.Errorf("proxy saw hosts %q, want one request for jellyfin.invalid:8096", got)
+			}
+		})
+	}
+}
+
+// Not parallel: it sets the process environment.
+func TestNoProxyIgnoresTheEnvironment(t *testing.T) {
+	proxyURL, seen := newTestProxy(t)
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+		t.Setenv(k, proxyURL.String())
+	}
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+	c := newTestClient(t, unresolvableServer, WithMaxAttempts(1), WithTimeout(5*time.Second), WithLogger(slog.New(slog.DiscardHandler)))
+	if _, err := c.Identity(t.Context()); err == nil {
+		t.Error("Identity succeeded, want a failure dialing the unresolvable server direct")
+	}
+	if got := seen(); len(got) != 0 {
+		t.Errorf("the environment's proxy saw %q, want no request", got)
 	}
 }
 

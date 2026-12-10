@@ -61,11 +61,21 @@ return errors.New("the server holds no item for the file")
 
 Make the API key in the Jellyfin dashboard under Administration, then API Keys. A key made there is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL.
 
+jellyapi reads no environment variable, so the client connects to the server directly unless you pass a proxy. To send through the proxy your app reads from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, build the function once at start with [envx](https://github.com/cplieger/go/tree/main/envx) and httpclient, and pass it with `WithProxy`:
+
+```go
+proxy, err := envx.Proxy(httpclient.ProxyFunc)
+if err != nil {
+	return err // names the malformed variable, never its value
+}
+client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithProxy(proxy))
+```
+
 `RefreshItem` returns once the server has queued the refresh, before it re-reads the file. To see the change, read the item again until it shows, and stop at a deadline. [Finding items and refreshing them](docs/item-lookups.md) covers that wait, episodes, the search limits and movies with several versions.
 
 ## API
 
-- `New(baseURL, key, ...Option)` builds a client from a `masked.Secret` key. Options are `WithCACertPEM`, `WithMaxAttempts`, `WithBaseDelay`, `WithTimeout`, `WithMaxBodyBytes`, `WithLogger`, `WithOnRetry` and `WithHTTPClient`.
+- `New(baseURL, key, ...Option)` builds a client from a `masked.Secret` key. Options are `WithCACertPEM`, `WithProxy`, `WithMaxAttempts`, `WithBaseDelay`, `WithTimeout`, `WithMaxBodyBytes`, `WithLogger`, `WithOnRetry` and `WithHTTPClient`.
 - `Identity`, `Libraries`, `ItemsByName`, `ItemsUnder` and `ItemsByID` read from the server. `ReportMediaUpdated` and `RefreshItem` write to it.
 - `ItemKind` names the video kinds the searches take: `KindMovie`, `KindSeries`, `KindSeason`, `KindEpisode` and `KindVideo`.
 - A refused answer is a `*StatusError`, which `errors.Is` matches against `ErrUnauthorized`, `ErrForbidden`, `ErrNotFound`, `ErrRejected` or `ErrServerFailed`.
@@ -93,6 +103,7 @@ jellyapi targets Jellyfin 12.4, and its tests replay answers recorded from a Jel
 - [Errors and retries](docs/errors.md), for code that handles a failed call.
 - [How jellyapi protects the API key](docs/security-model.md), for a security review.
 - [Jellyfin and Emby versions](docs/jellyfin-versions.md), for a server other than Jellyfin 12.4.
+- [Upgrading](docs/migrating.md), for what each release asks you to change.
 
 ## Credits
 
