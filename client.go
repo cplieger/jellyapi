@@ -3,7 +3,6 @@ package jellyapi
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -268,7 +267,6 @@ func newBaseTransport(o *options) (*http.Transport, error) {
 		}
 	} else {
 		base = httpclient.Transport(proxy)
-		base.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
 	base.ResponseHeaderTimeout = perAttemptHeaderTimeout
 	return base, nil
