@@ -50,8 +50,8 @@ type Option func(*options)
 type options struct {
 	httpClient *http.Client
 	logger     *slog.Logger
-	onRetry    func(RetryEvent)
 	proxy      func(*http.Request) (*url.URL, error)
+	observer   httpclient.Observer
 	caPEM      []byte
 	timeout    time.Duration
 	attempts   int
@@ -72,7 +72,8 @@ func WithHTTPClient(hc *http.Client) Option {
 // WithCACertPEM pins the CA certificates in pem as the sole TLS trust anchors,
 // for a server behind a private CA. An empty or certificate-less pem is an
 // error at construction, and so is passing it with [WithHTTPClient], whose
-// client owns TLS.
+// client owns TLS. httpclient.ReadCAFile(setting, path) reads pem from a file
+// with errors that name the setting and never the path.
 func WithCACertPEM(pem []byte) Option {
 	return func(o *options) { o.caPEM, o.caSet = pem, true }
 }
@@ -113,44 +114,11 @@ func WithTimeout(d time.Duration) Option {
 	}
 }
 
-// WithOnRetry installs a hook the built-in transport calls before each retry
-// of a read.
-func WithOnRetry(fn func(RetryEvent)) Option {
-	return func(o *options) { o.onRetry = fn }
-}
-
-// RetryEvent is one retry of a read. It holds no header, body, URL or caller
-// value, so it is safe to log whole.
-type RetryEvent struct {
-	Method string
-	// Path is the route, as errors name it.
-	Path string
-	// Attempt is the retry's number: 1 for the first retry.
-	Attempt int
-	// Status is the failed attempt's status, or 0 when it got no answer.
-	Status int
-	// Cause classifies the failed attempt's transport error, or is
-	// [httpclient.CauseUnknown] when it got an answer.
-	Cause httpclient.Cause
-}
-
-type routeKey struct{}
-
-func retryHook(fn func(RetryEvent)) httpclient.OnRetry {
-	if fn == nil {
-		return nil
-	}
-	return func(attempt int, req *http.Request, resp *http.Response, err error) {
-		ev := RetryEvent{Method: req.Method, Attempt: attempt}
-		ev.Path, _ = req.Context().Value(routeKey{}).(string)
-		if resp != nil {
-			ev.Status = resp.StatusCode
-		}
-		if err != nil {
-			ev.Cause = httpclient.CauseOf(err)
-		}
-		fn(ev)
-	}
+// WithObserver reports each try of a request the built-in transport sends to
+// obs, then the request's outcome. It has no effect with [WithHTTPClient],
+// whose client owns its transport.
+func WithObserver(obs httpclient.Observer) Option {
+	return func(o *options) { o.observer = obs }
 }
 
 // WithLogger sets the logger for the client's own warnings (a plaintext
@@ -286,27 +254,20 @@ func newHTTPClient(o *options) (*http.Client, error) {
 	return httpclient.NewRetry(base, httpclient.RefuseAllRedirects, httpclient.TransportConfig{
 		MaxAttempts: attempts,
 		BaseDelay:   o.baseDelay,
-		OnRetry:     retryHook(o.onRetry),
+		Observer:    o.observer,
 	}), nil
 }
 
 func newBaseTransport(o *options) (*http.Transport, error) {
-	// CATransport clones the default transport too, so once this clone
-	// succeeds its only failure is the PEM.
 	proxy := httpclient.WithProxy(o.proxy)
-	base, err := httpclient.CloneDefaultTransport(proxy)
-	if err != nil {
-		return nil, &ConfigError{Input: "built-in transport", Rule: "http.DefaultTransport is not an *http.Transport; pass WithHTTPClient"}
-	}
+	var base *http.Transport
 	if o.caSet {
-		base, err = httpclient.CATransport(o.caPEM, proxy)
-		if err != nil {
+		var err error
+		if base, err = httpclient.CATransport(o.caPEM, proxy); err != nil {
 			return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it holds no usable certificate"}
 		}
 	} else {
-		// The clone keeps whatever TLS config http.DefaultTransport holds, an
-		// InsecureSkipVerify set by another package included; the key goes only
-		// to a server the OS store vouches for.
+		base = httpclient.Transport(proxy)
 		base.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
 	}
 	base.ResponseHeaderTimeout = perAttemptHeaderTimeout
@@ -350,7 +311,6 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	defer cancel()
 
 	route := ep.route
-	ctx = context.WithValue(ctx, routeKey{}, route)
 	sent := ep.path
 	if sent == "" {
 		sent = route

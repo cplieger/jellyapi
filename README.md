@@ -75,7 +75,7 @@ client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithPr
 
 ## API
 
-- `New(baseURL, key, ...Option)` builds a client from a `masked.Secret` key. Options are `WithCACertPEM`, `WithProxy`, `WithMaxAttempts`, `WithBaseDelay`, `WithTimeout`, `WithMaxBodyBytes`, `WithLogger`, `WithOnRetry` and `WithHTTPClient`.
+- `New(baseURL, key, ...Option)` builds a client from a `masked.Secret` key. Options are `WithCACertPEM`, `WithProxy`, `WithMaxAttempts`, `WithBaseDelay`, `WithTimeout`, `WithMaxBodyBytes`, `WithLogger`, `WithObserver` and `WithHTTPClient`.
 - `Identity`, `Libraries`, `ItemsByName`, `ItemsUnder` and `ItemsByID` read from the server. `ReportMediaUpdated` and `RefreshItem` write to it.
 - `ItemKind` names the video kinds the searches take: `KindMovie`, `KindSeries`, `KindSeason`, `KindEpisode` and `KindVideo`.
 - A refused answer is a `*StatusError`, which `errors.Is` matches against `ErrUnauthorized`, `ErrForbidden`, `ErrNotFound`, `ErrRejected` or `ErrServerFailed`.
@@ -87,7 +87,7 @@ client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithPr
 
 - The key goes in the `Authorization` header only, never in a query string.
 - Every redirect is refused, also on a client passed with `WithHTTPClient`.
-- The built-in transport verifies TLS against the OS store, or against the CA you pin with `WithCACertPEM` for a self-signed certificate. Your code reads the PEM file.
+- The built-in transport verifies TLS against the OS store, or against the CA you pin with `WithCACertPEM` for a self-signed certificate. Read the PEM file with `httpclient.ReadCAFile(setting, path)`, whose errors name your setting and never the path.
 - `New` logs a warning when the base URL is plain `http://` to a host that is not local.
 - The key is a `masked.Secret`, so printing or logging it renders `[redacted]`. No error renders the key, the base URL or a path you passed.
 

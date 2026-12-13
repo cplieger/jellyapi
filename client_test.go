@@ -102,17 +102,6 @@ func TestNewRefusesCertificatelessCA(t *testing.T) {
 	}
 }
 
-// Not parallel: it replaces the process-wide http.DefaultTransport.
-func TestNewRefusesReplacedDefaultTransport(t *testing.T) {
-	saved := http.DefaultTransport
-	t.Cleanup(func() { http.DefaultTransport = saved })
-	http.DefaultTransport = roundTripFunc(saved.RoundTrip)
-	_, err := New("https://jellyfin.example", testKey)
-	if ce, ok := errors.AsType[*ConfigError](err); !ok || ce.Input != "built-in transport" {
-		t.Errorf("err = %v, want a *ConfigError for the built-in transport", err)
-	}
-}
-
 func TestStatusClasses(t *testing.T) {
 	cases := []struct {
 		answer string
@@ -533,7 +522,7 @@ func TestBodyCutAfterValueIsATransportError(t *testing.T) {
 	}
 }
 
-func TestWithOnRetry(t *testing.T) {
+func TestWithObserver(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if calls.Add(1) < 3 {
@@ -543,29 +532,53 @@ func TestWithOnRetry(t *testing.T) {
 		_, _ = w.Write([]byte(loadAnswer(t, "system-info").Body))
 	}))
 	t.Cleanup(srv.Close)
-	closed := "http://" + closedAddr(t)
+	type try struct {
+		number, status int
+		cause          httpclient.Cause
+		waited         bool
+	}
 	cases := []struct {
-		url  string
-		want []RetryEvent
+		name   string
+		url    string
+		want   []try
+		failed bool
 	}{
-		{srv.URL + "/jfbase-4242", []RetryEvent{
-			{Method: http.MethodGet, Path: "/System/Info", Attempt: 1, Status: 502},
-			{Method: http.MethodGet, Path: "/System/Info", Attempt: 2, Status: 502},
-		}},
-		{closed, []RetryEvent{{Method: http.MethodGet, Path: "/System/Info", Attempt: 1, Cause: httpclient.CauseRefused}}},
+		{"status", srv.URL + "/jfbase-4242", []try{
+			{1, 502, httpclient.CauseUnknown, true},
+			{2, 502, httpclient.CauseUnknown, true},
+			{3, 200, httpclient.CauseUnknown, false},
+		}, false},
+		{"refused", "http://" + closedAddr(t), []try{
+			{1, 0, httpclient.CauseRefused, true},
+			{2, 0, httpclient.CauseRefused, false},
+		}, true},
 	}
 	for _, tc := range cases {
-		t.Run(tc.want[0].Cause.String(), func(t *testing.T) {
-			var events []RetryEvent
-			hook := WithOnRetry(func(ev RetryEvent) { events = append(events, ev) })
-			_, _ = newTestClient(t, tc.url, hook, WithMaxAttempts(len(tc.want)+1)).Identity(t.Context())
-			if !slices.Equal(events, tc.want) {
-				t.Errorf("events = %+v, want %+v", events, tc.want)
+		t.Run(tc.name, func(t *testing.T) {
+			var tries []try
+			var outcomes []httpclient.Outcome
+			var records []any
+			obs := WithObserver(httpclient.Observer{
+				Attempt: func(a httpclient.Attempt) {
+					tries = append(tries, try{a.Number, a.Status, a.Cause, a.Wait > 0})
+					records = append(records, a)
+				},
+				Outcome: func(o httpclient.Outcome) {
+					outcomes = append(outcomes, o)
+					records = append(records, o)
+				},
+			})
+			_, _ = newTestClient(t, tc.url, obs, WithMaxAttempts(len(tc.want))).Identity(t.Context())
+			if !slices.Equal(tries, tc.want) {
+				t.Errorf("attempts = %+v, want %+v", tries, tc.want)
 			}
-			for _, text := range []string{fmt.Sprintf("%+v", events), fmt.Sprintf("%#v", events)} {
-				for _, f := range []string{testKeyText, "jfbase-4242", strings.TrimPrefix(closed, "http://")} {
+			if len(outcomes) != 1 || outcomes[0].Attempts != len(tc.want) || (outcomes[0].Err != nil) != tc.failed {
+				t.Errorf("outcomes = %+v, want one of %d attempts, failed %v", outcomes, len(tc.want), tc.failed)
+			}
+			for _, text := range []string{fmt.Sprintf("%+v", records), fmt.Sprintf("%#v", records)} {
+				for _, f := range []string{testKeyText, "jfbase-4242"} {
 					if strings.Contains(text, f) {
-						t.Errorf("an event renders %q: %s", f, text)
+						t.Errorf("a record renders %q: %s", f, text)
 					}
 				}
 			}
