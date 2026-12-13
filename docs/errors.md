@@ -25,6 +25,21 @@ A read makes 3 attempts by default, the first included, which `WithMaxAttempts` 
 
 `ReportMediaUpdated` and `RefreshItem` are sent once by jellyapi and never retried. A client you pass with `WithHTTPClient` replaces the built-in transport, so it gets no retries from jellyapi.
 
-## The retry hook
+## Watching requests
 
-`WithOnRetry` receives a `RetryEvent` for each retry of a read. The event holds the method, the route, the retry number, the status and the transport cause. It never holds a header, a body or a URL, so it is safe to log.
+`WithObserver` takes an `httpclient.Observer`. The built-in transport reports each try of a request to its `Attempt` func and the whole request to its `Outcome` func. An attempt holds the try's number, status, transport cause, duration and the wait before the next try. A record never holds a header, a body or a URL. An error's text can still name the address a connection failed on.
+
+To count retries, count the attempts followed by a wait:
+
+```go
+var retries atomic.Int64
+client, err := jellyapi.New(serverURL, key, jellyapi.WithObserver(httpclient.Observer{
+	Attempt: func(a httpclient.Attempt) {
+		if a.Wait > 0 {
+			retries.Add(1)
+		}
+	},
+}))
+```
+
+A client you pass with `WithHTTPClient` replaces the built-in transport, so `WithObserver` reports nothing for it.
