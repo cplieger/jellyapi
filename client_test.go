@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cplieger/go/httpclient/v2"
+	"github.com/cplieger/go/httpclient/v2/certtest"
 	"github.com/cplieger/go/masked"
 )
 
@@ -745,15 +745,8 @@ func newTestProxy(t *testing.T) (*url.URL, func() []string) {
 	}
 }
 
-func testCAPEM(t *testing.T) []byte {
-	t.Helper()
-	srv := httptest.NewTLSServer(http.NotFoundHandler())
-	t.Cleanup(srv.Close)
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-}
-
 func TestWithProxySendsThroughTheProxy(t *testing.T) {
-	caPEM := testCAPEM(t)
+	caPEM := certtest.SelfSignedCA(t)
 	cases := []struct {
 		name string
 		opts []Option
@@ -791,7 +784,7 @@ func TestNoProxyIgnoresTheEnvironment(t *testing.T) {
 	if got := seen(); len(got) != 0 {
 		t.Errorf("the environment's proxy saw %q, want no request", got)
 	}
-	for name, o := range map[string]*options{"OS store": {}, "pinned CA": {caPEM: testCAPEM(t), caSet: true}} {
+	for name, o := range map[string]*options{"OS store": {}, "pinned CA": {caPEM: certtest.SelfSignedCA(t), caSet: true}} {
 		tr, err := newBaseTransport(o)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
