@@ -78,7 +78,7 @@ client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithPr
 - `New(baseURL, key, ...Option)` builds a client from a `masked.Secret` key. Options are `WithCACertPEM`, `WithProxy`, `WithMaxAttempts`, `WithBaseDelay`, `WithTimeout`, `WithMaxBodyBytes`, `WithLogger`, `WithObserver` and `WithHTTPClient`.
 - `Identity`, `Libraries`, `ItemsByName`, `ItemsUnder` and `ItemsByID` read from the server. `ReportMediaUpdated` and `RefreshItem` write to it.
 - `ItemKind` names the video kinds the searches take: `KindMovie`, `KindSeries`, `KindSeason`, `KindEpisode` and `KindVideo`.
-- A refused answer is a `*StatusError`, which `errors.Is` matches against `ErrUnauthorized`, `ErrForbidden`, `ErrNotFound`, `ErrRejected` or `ErrServerFailed`.
+- A refused answer is a `*StatusError`. `errors.Is(err, target)` matches it to httpclient's `ErrUnauthorized`, `ErrForbidden`, `ErrRateLimited` and `ErrServerError` as it matches httpclient's own error, and to jellyapi's `ErrNotFound` (404) and `ErrRejected` (any other 4xx except 401 and 403).
 - The other errors are `*TransportError`, `*UnusableAnswerError`, `*ResponseTooLargeError`, `*ShortAnswerError` and `*ConfigError`. Each error type has `IsTransient`, which reports whether trying again can help.
 
 [Errors and retries](docs/errors.md) says when each error is returned, which reads are retried and how often. The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/jellyapi).

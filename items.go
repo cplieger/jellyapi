@@ -343,9 +343,10 @@ func (r itemsRead) decode(rows []*wireItem) ([]Item, Reason) {
 // the item's files and sidecars now. It sends metadataRefreshMode=Default,
 // without which Jellyfin 12.4 answers 204 and adds no new sidecar. Success is a
 // 204 and means queued, so poll [Client.ItemsByID] under a deadline for the
-// result. It needs an administrator's key ([ErrForbidden]); an unknown id is
-// [ErrNotFound], any other status a *[StatusError] and a malformed id a
-// *[ConfigError]. It is never retried.
+// result. A refused answer is a *[StatusError], which errors.Is matches to
+// [ErrNotFound] for an unknown id and to [httpclient.ErrForbidden] for a key
+// without administrator rights. A malformed id is a *[ConfigError]. It is
+// never retried.
 func (c *Client) RefreshItem(ctx context.Context, id string) error {
 	if !validID(id) {
 		return &ConfigError{Input: "item id", Rule: idRule}

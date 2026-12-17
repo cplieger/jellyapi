@@ -108,9 +108,9 @@ func TestStatusClasses(t *testing.T) {
 		want   error
 		code   int
 	}{
-		{"system-info-no-token", ErrUnauthorized, 401},
-		{"system-info-bad-token", ErrUnauthorized, 401},
-		{"virtual-folders-non-admin", ErrForbidden, 403},
+		{"system-info-no-token", httpclient.ErrUnauthorized, 401},
+		{"system-info-bad-token", httpclient.ErrUnauthorized, 401},
+		{"virtual-folders-non-admin", httpclient.ErrForbidden, 403},
 		{"route-missing", ErrNotFound, 404},
 	}
 	for _, tc := range cases {
@@ -134,31 +134,27 @@ func TestStatusClasses(t *testing.T) {
 	}
 }
 
-func TestStatusErrorUnwrap(t *testing.T) {
+func TestStatusErrorTransient(t *testing.T) {
 	cases := []struct {
-		want      error
 		code      int
 		transient bool
 	}{
-		{ErrRejected, 400, false},
-		{ErrUnauthorized, 401, false},
-		{ErrRejected, 408, true},
-		{ErrRejected, 415, false},
-		{ErrRejected, 429, false},
-		{ErrServerFailed, 500, true},
-		{ErrServerFailed, 501, false},
-		{ErrServerFailed, 502, true},
-		{ErrServerFailed, 503, true},
-		{ErrServerFailed, 504, true},
-		{nil, 302, false},
-		{nil, 600, false},
+		{400, false},
+		{401, false},
+		{408, true},
+		{415, false},
+		{429, false},
+		{500, true},
+		{501, false},
+		{502, true},
+		{503, true},
+		{504, true},
+		{302, false},
+		{600, false},
 	}
 	for _, tc := range cases {
 		t.Run(strconv.Itoa(tc.code), func(t *testing.T) {
 			e := &StatusError{Code: tc.code}
-			if got := e.Unwrap(); got != tc.want {
-				t.Errorf("Unwrap() = %v, want %v", got, tc.want)
-			}
 			if got := e.IsTransient(); got != tc.transient {
 				t.Errorf("IsTransient() = %v, want %v", got, tc.transient)
 			}
@@ -194,8 +190,8 @@ func TestMaxAttemptsOneOrLessDisablesRetries(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 			_, err := newTestClient(t, srv.URL, WithMaxAttempts(n)).Identity(t.Context())
-			if !errors.Is(err, ErrServerFailed) || !httpclient.IsTransient(err) {
-				t.Errorf("err = %v, want a transient ErrServerFailed", err)
+			if !errors.Is(err, httpclient.ErrServerError) || !httpclient.IsTransient(err) {
+				t.Errorf("err = %v, want a transient httpclient.ErrServerError", err)
 			}
 			if got := calls.Load(); got != 1 {
 				t.Errorf("calls = %d, want 1", got)
@@ -350,8 +346,8 @@ func TestLibraries(t *testing.T) {
 func TestLibrariesNonAdminIsForbidden(t *testing.T) {
 	r := replayAnswer(t, "virtual-folders-non-admin")
 	_, err := newTestClient(t, r.srv.URL).Libraries(t.Context())
-	if !errors.Is(err, ErrForbidden) {
-		t.Errorf("err = %v, want ErrForbidden", err)
+	if !errors.Is(err, httpclient.ErrForbidden) {
+		t.Errorf("err = %v, want httpclient.ErrForbidden", err)
 	}
 }
 
@@ -455,8 +451,8 @@ func TestReportMediaUpdatedSendsContentType(t *testing.T) {
 func TestReportMediaUpdatedNoToken(t *testing.T) {
 	r := replayAnswer(t, "media-updated-no-token")
 	err := newTestClient(t, r.srv.URL).ReportMediaUpdated(t.Context(), []MediaUpdate{{Path: "/media/movies", Type: UpdateCreated}})
-	if !errors.Is(err, ErrUnauthorized) {
-		t.Errorf("err = %v, want ErrUnauthorized", err)
+	if !errors.Is(err, httpclient.ErrUnauthorized) {
+		t.Errorf("err = %v, want httpclient.ErrUnauthorized", err)
 	}
 }
 
@@ -500,8 +496,8 @@ func TestReportMediaUpdatedIsNotRetried(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	err := newTestClient(t, srv.URL).ReportMediaUpdated(t.Context(), []MediaUpdate{{Path: "/media/movies", Type: UpdateCreated}})
-	if !errors.Is(err, ErrServerFailed) {
-		t.Errorf("err = %v, want ErrServerFailed", err)
+	if !errors.Is(err, httpclient.ErrServerError) {
+		t.Errorf("err = %v, want httpclient.ErrServerError", err)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Errorf("calls = %d, want 1", got)

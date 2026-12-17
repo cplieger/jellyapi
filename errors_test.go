@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -293,6 +294,54 @@ func TestTransportErrorKeepsTheCause(t *testing.T) {
 	}
 }
 
+func TestStatusErrorIsMatchesHTTPClient(t *testing.T) {
+	sentinels := []error{
+		httpclient.ErrUnauthorized, httpclient.ErrForbidden, httpclient.ErrRateLimited, httpclient.ErrServerError,
+		fs.ErrNotExist, context.DeadlineExceeded,
+	}
+	for code := 100; code <= 699; code++ {
+		se := &StatusError{Method: http.MethodGet, Path: "/System/Info", Code: code}
+		for _, target := range sentinels {
+			want := errors.Is(httpclient.NewStatusError(code, 0), target)
+			if got := errors.Is(se, target); got != want {
+				t.Errorf("HTTP %d: errors.Is(%v) = %v, want %v", code, target, got, want)
+			}
+			if got := errors.Is(fmt.Errorf("wrapped: %w", se), target); got != want {
+				t.Errorf("HTTP %d wrapped: errors.Is(%v) = %v, want %v", code, target, got, want)
+			}
+		}
+	}
+	if errors.Is(&StatusError{Code: http.StatusUnauthorized}, errors.New("unauthorized")) {
+		t.Error("errors.Is matched a sentinel that is not httpclient's")
+	}
+}
+
+func TestStatusErrorOwnClasses(t *testing.T) {
+	for code := 100; code <= 699; code++ {
+		se := &StatusError{Method: http.MethodGet, Path: "/System/Info", Code: code}
+		wantNotFound := code == http.StatusNotFound
+		wantRejected := code >= 400 && code < 500 && code != http.StatusUnauthorized && code != http.StatusForbidden && code != http.StatusNotFound
+		var wantUnwrap error
+		switch {
+		case wantNotFound:
+			wantUnwrap = ErrNotFound
+		case wantRejected:
+			wantUnwrap = ErrRejected
+		}
+		if got := se.Unwrap(); got != wantUnwrap {
+			t.Errorf("HTTP %d: Unwrap() = %v, want %v", code, got, wantUnwrap)
+		}
+		for _, err := range []error{se, fmt.Errorf("wrapped: %w", se)} {
+			if got := errors.Is(err, ErrNotFound); got != wantNotFound {
+				t.Errorf("HTTP %d (%v): errors.Is(ErrNotFound) = %v, want %v", code, err, got, wantNotFound)
+			}
+			if got := errors.Is(err, ErrRejected); got != wantRejected {
+				t.Errorf("HTTP %d (%v): errors.Is(ErrRejected) = %v, want %v", code, err, got, wantRejected)
+			}
+		}
+	}
+}
+
 // TestStatusErrorRendersNoServerText serves a reason phrase no Go server
 // writes, so only a raw listener can.
 func TestStatusErrorRendersNoServerText(t *testing.T) {
@@ -311,8 +360,8 @@ func TestStatusErrorRendersNoServerText(t *testing.T) {
 		_, _ = conn.Write([]byte("HTTP/1.1 503 \x1b[2Jforged-4242\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
 	}()
 	_, err = newTestClient(t, "http://"+l.Addr().String(), WithMaxAttempts(1)).Identity(t.Context())
-	if !errors.Is(err, ErrServerFailed) {
-		t.Fatalf("err = %v, want ErrServerFailed", err)
+	if !errors.Is(err, httpclient.ErrServerError) {
+		t.Fatalf("err = %v, want httpclient.ErrServerError", err)
 	}
 	if want := "jellyfin GET /System/Info: 503 Service Unavailable"; err.Error() != want {
 		t.Errorf("Error() = %q, want %q", err, want)

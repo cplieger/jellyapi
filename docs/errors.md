@@ -4,7 +4,8 @@ This page lists the errors jellyapi returns and when it retries a request, for d
 
 ## Error types
 
-- A refused answer is a `*StatusError`. `errors.Is` matches it against `ErrUnauthorized` for a 401, `ErrForbidden` for a 403, `ErrNotFound` for a 404, `ErrRejected` for another 4xx and `ErrServerFailed` for a 5xx.
+- A refused answer is a `*StatusError`. `errors.Is(err, target)` matches it to httpclient's class sentinels as it matches httpclient's own `*StatusError`: `httpclient.ErrUnauthorized` for a 401, `httpclient.ErrForbidden` for a 403, `httpclient.ErrRateLimited` for a 429 and `httpclient.ErrServerError` for any status of 500 or above.
+- `errors.Is` also matches a `*StatusError` to jellyapi's own `ErrNotFound` for a 404, and to `ErrRejected` for any other 4xx except 401 and 403. A 429 matches both `ErrRejected` and `httpclient.ErrRateLimited`.
 - `RefreshItem` and `ReportMediaUpdated` succeed only on Jellyfin's `204`. Any other answer is a `*StatusError`, a `200` sign-in page from a proxy included.
 - A request that got no complete answer is a `*TransportError` naming its `Cause`. A refused connection, a cut transfer and an ended context are examples. `errors.Is` still matches `context.Canceled`, `context.DeadlineExceeded` and `io.ErrUnexpectedEOF`.
 - A 200 that no Jellyfin server writes is an `*UnusableAnswerError` naming its `Reason`. An HTML page, an empty body, a server-info answer with no id and a library with no folder list are examples.

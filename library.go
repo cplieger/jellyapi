@@ -41,7 +41,8 @@ func (w *wireLibrary) library() (Library, bool) {
 }
 
 // Libraries reads GET /Library/VirtualFolders, which needs an administrator's
-// key: any other key is refused with [ErrForbidden]. A server with no library
+// key: a valid key without administrator rights is refused with
+// [httpclient.ErrForbidden]. A server with no library
 // answers an empty, non-nil slice, and a library with no folder an empty,
 // non-nil Locations; a null answer, a null library, or one lacking its name,
 // id or folder list or holding an empty folder path is an
