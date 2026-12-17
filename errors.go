@@ -11,23 +11,16 @@ import (
 	"github.com/cplieger/go/httpclient/v2"
 )
 
-// The refusal classes a *StatusError matches with errors.Is.
 var (
-	// ErrUnauthorized is a 401: the API key is missing, wrong or revoked.
-	ErrUnauthorized = errors.New("jellyfin refused the API key")
-	// ErrForbidden is a 403: the key is valid but lacks the permission the
-	// route needs, such as a user's token on an administrator route.
-	ErrForbidden = errors.New("jellyfin API key lacks the permission for this route")
 	// ErrNotFound is a 404: the server, or whatever answered at the base URL,
 	// does not serve the route, or holds no item with the id a route names.
 	// A wrong base URL path answers this way only from a server with no base
 	// URL setting; one with the setting redirects a path outside it, which is
 	// a *StatusError with a 3xx Code.
 	ErrNotFound = errors.New("jellyfin does not serve this route or holds no such item")
-	// ErrRejected is any other 4xx: the server refused the request itself.
+	// ErrRejected is a 4xx other than 401, 403 and 404: the server refused the
+	// request itself.
 	ErrRejected = errors.New("jellyfin rejected the request")
-	// ErrServerFailed is a 5xx: the server failed or is not ready.
-	ErrServerFailed = errors.New("jellyfin failed to answer")
 )
 
 var (
@@ -40,10 +33,12 @@ var (
 )
 
 // StatusError is an answer whose status the call does not accept, after any
-// retries are spent. errors.Is matches it against the class sentinel for its
-// status ([ErrUnauthorized], [ErrForbidden], [ErrNotFound], [ErrRejected],
-// [ErrServerFailed]); a 1xx, a 2xx the call does not accept or a 3xx
-// (redirects are never followed) matches none.
+// retries are spent. errors.Is matches it against httpclient's class sentinels
+// as [httpclient.StatusError] does ([httpclient.ErrUnauthorized] for 401,
+// [httpclient.ErrForbidden] for 403, [httpclient.ErrRateLimited] for 429,
+// [httpclient.ErrServerError] for 500 and above), against [ErrNotFound] for 404
+// and against [ErrRejected] for any other 4xx but 401 and 403. A 1xx, a 2xx the
+// call does not accept or a 3xx (redirects are never followed) matches none.
 type StatusError struct {
 	Method string
 	// Path is the route the call sent, which never holds the API key.
@@ -61,19 +56,21 @@ func (e *StatusError) Error() string {
 	return msg
 }
 
-// Unwrap returns the class sentinel for Code, or nil when no class covers it.
+// Is reports what [httpclient.StatusError.Is] reports for Code, so it matches
+// httpclient's status-class sentinels in every httpclient version.
+func (e *StatusError) Is(target error) bool {
+	se := httpclient.StatusError{Code: e.Code}
+	return se.Is(target)
+}
+
+// Unwrap returns [ErrNotFound] or [ErrRejected] for Code, or nil when neither
+// covers it.
 func (e *StatusError) Unwrap() error {
 	switch {
-	case e.Code == http.StatusUnauthorized:
-		return ErrUnauthorized
-	case e.Code == http.StatusForbidden:
-		return ErrForbidden
 	case e.Code == http.StatusNotFound:
 		return ErrNotFound
-	case e.Code >= 400 && e.Code < 500:
+	case e.Code >= 400 && e.Code < 500 && e.Code != http.StatusUnauthorized && e.Code != http.StatusForbidden:
 		return ErrRejected
-	case e.Code >= 500 && e.Code < 600:
-		return ErrServerFailed
 	}
 	return nil
 }

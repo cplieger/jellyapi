@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // Placeholder ids the recorded answers carry (testdata/README.md).
@@ -255,7 +257,7 @@ func TestItemsStatuses(t *testing.T) {
 		want   error
 	}{
 		{"items-by-name-unknown-library", ErrRejected},
-		{"items-by-name-no-token", ErrUnauthorized},
+		{"items-by-name-no-token", httpclient.ErrUnauthorized},
 	}
 	for _, tc := range cases {
 		t.Run(tc.answer, func(t *testing.T) {
@@ -354,7 +356,7 @@ func TestItemsUnderStatuses(t *testing.T) {
 		want   error
 	}{
 		{"items-under-unknown-parent", ErrRejected},
-		{"items-under-no-token", ErrUnauthorized},
+		{"items-under-no-token", httpclient.ErrUnauthorized},
 	}
 	for _, tc := range cases {
 		t.Run(tc.answer, func(t *testing.T) {
@@ -715,8 +717,8 @@ func TestRefreshItemStatuses(t *testing.T) {
 		want   error
 	}{
 		{"refresh-item-unknown", ErrNotFound},
-		{"refresh-item-no-token", ErrUnauthorized},
-		{"refresh-item-non-admin", ErrForbidden},
+		{"refresh-item-no-token", httpclient.ErrUnauthorized},
+		{"refresh-item-non-admin", httpclient.ErrForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.answer, func(t *testing.T) {
@@ -750,8 +752,8 @@ func TestRefreshItemIsNotRetried(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	err := newTestClient(t, srv.URL).RefreshItem(t.Context(), movieID)
-	if !errors.Is(err, ErrServerFailed) {
-		t.Errorf("err = %v, want ErrServerFailed", err)
+	if !errors.Is(err, httpclient.ErrServerError) {
+		t.Errorf("err = %v, want httpclient.ErrServerError", err)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Errorf("calls = %d, want 1", got)

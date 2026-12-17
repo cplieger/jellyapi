@@ -1,6 +1,16 @@
 # Upgrading
 
-This page lists, newest first, what each release of jellyapi asks you to change. A release not listed here needs no change on your side.
+This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
+
+## httpclient's sentinels replace ErrUnauthorized, ErrForbidden and ErrServerFailed
+
+A `*StatusError` now matches the class sentinels of `github.com/cplieger/go/httpclient/v2` through `errors.Is`, as httpclient's own error does, and the three jellyapi sentinels that named the same classes are gone. `ErrNotFound` and `ErrRejected` stay.
+
+- `errors.Is(err, jellyapi.ErrUnauthorized)` becomes `errors.Is(err, httpclient.ErrUnauthorized)`.
+- `errors.Is(err, jellyapi.ErrForbidden)` becomes `errors.Is(err, httpclient.ErrForbidden)`.
+- `errors.Is(err, jellyapi.ErrServerFailed)` becomes `errors.Is(err, httpclient.ErrServerError)`, which also matches a status of 600 or above.
+- A 429 now also matches `httpclient.ErrRateLimited`, and still matches `ErrRejected`.
+- Code that compared the result of `Unwrap()` with a removed sentinel still compiles after the rename, but never matches: `Unwrap` now returns nil for a 401, a 403 and a status of 500 or above. Call `errors.Is` on the error itself. To keep a branch to statuses 500 to 599, read `Code` from the `*StatusError` that `errors.As` finds.
 
 ## Upgrading to v1.0.0-dev.16
 
