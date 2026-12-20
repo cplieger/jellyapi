@@ -1,6 +1,7 @@
 package jellyapi
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -545,8 +546,9 @@ func TestWithObserver(t *testing.T) {
 			if len(outcomes) != 1 || outcomes[0].Attempts != len(tc.want) || (outcomes[0].Err != nil) != tc.failed {
 				t.Errorf("outcomes = %+v, want one of %d attempts, failed %v", outcomes, len(tc.want), tc.failed)
 			}
+			addr := strings.TrimSuffix(strings.TrimPrefix(tc.url, "http://"), "/jfbase-4242")
 			for _, text := range []string{fmt.Sprintf("%+v", records), fmt.Sprintf("%#v", records)} {
-				for _, f := range []string{testKeyText, "jfbase-4242"} {
+				for _, f := range []string{testKeyText, "jfbase-4242", addr} {
 					if strings.Contains(text, f) {
 						t.Errorf("a record renders %q: %s", f, text)
 					}
@@ -563,8 +565,12 @@ func TestWithTimeout(t *testing.T) {
 		"negative ignored": {WithTimeout(50 * time.Millisecond), WithTimeout(-time.Second)},
 	}
 	stall := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		<-req.Context().Done()
-		return nil, req.Context().Err()
+		select {
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		case <-time.After(time.Hour):
+			return nil, errNoDeadline
+		}
 	})
 	for name, opts := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -588,7 +594,8 @@ func TestWithTimeout(t *testing.T) {
 
 func TestBuiltInTransportBoundsTheHeaderWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		base, err := newBaseTransport(&options{})
+		o := options{attempts: 1, baseDelay: time.Millisecond}
+		base, err := newBaseTransport(&o)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -596,18 +603,33 @@ func TestBuiltInTransportBoundsTheHeaderWait(t *testing.T) {
 		defer srvConn.Close()
 		base.DialContext = func(context.Context, string, string) (net.Conn, error) { return cliConn, nil }
 		defer base.CloseIdleConnections()
-		go func() { _, _ = io.Copy(io.Discard, srvConn) }()
+		arrived := make(chan string, 1)
+		go func() {
+			if req, readErr := http.ReadRequest(bufio.NewReader(srvConn)); readErr == nil {
+				arrived <- req.URL.Path
+			}
+			_, _ = io.Copy(io.Discard, srvConn)
+		}()
 		start := time.Now()
-		_, err = newTestClient(t, "http://jellyfin", WithHTTPClient(&http.Client{Transport: base})).Identity(t.Context())
-		if took := time.Since(start); took != perAttemptHeaderTimeout {
-			t.Errorf("the call took %v, want the %v header bound", took, perAttemptHeaderTimeout)
+		_, err = newTestClient(t, "http://jellyfin", WithHTTPClient(withRetries(&o, base))).Identity(t.Context())
+		if took := time.Since(start); took != 15*time.Second {
+			t.Errorf("the call took %v, want the 15s header bound", took)
+		}
+		select {
+		case path := <-arrived:
+			if path != "/System/Info" {
+				t.Errorf("the request reached the server for %q, want /System/Info", path)
+			}
+		default:
+			t.Error("the request never reached the server")
 		}
 		te, ok := errors.AsType[*TransportError](err)
 		if !ok || te.Cause != httpclient.CauseTimeout {
 			t.Fatalf("err = %v, want a *TransportError with cause timeout", err)
 		}
-		if !te.IsTransient() || !httpclient.IsAttemptTimeout(err) {
-			t.Errorf("IsTransient() %v, IsAttemptTimeout %v, want an attempt's bound, transient and marked", te.IsTransient(), httpclient.IsAttemptTimeout(err))
+		if !te.IsTransient() || !httpclient.IsTransient(err) || !httpclient.IsAttemptTimeout(err) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("IsTransient() %v, httpclient.IsTransient %v, IsAttemptTimeout %v, errors.Is deadline %v, want an attempt's bound: transient, marked, a deadline",
+				te.IsTransient(), httpclient.IsTransient(err), httpclient.IsAttemptTimeout(err), errors.Is(err, context.DeadlineExceeded))
 		}
 	})
 }

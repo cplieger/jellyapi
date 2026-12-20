@@ -9,7 +9,8 @@ This page lists the errors jellyapi returns and when it retries a request, for d
 - `RefreshItem` and `ReportMediaUpdated` succeed only on Jellyfin's `204`. Any other answer is a `*StatusError`, a `200` sign-in page from a proxy included.
 - A request that got no complete answer is a `*TransportError` naming its `Cause`. A refused connection, a cut transfer and an ended context are examples. `errors.Is` still matches `context.Canceled`, `context.DeadlineExceeded` and `io.ErrUnexpectedEOF`.
 - jellyapi judges a `*TransportError` by the call's own context: your context, bounded by the budget `WithTimeout` sets when your context has no deadline. Once that context has ended, the error is not transient.
-- While that context is still live, a timeout that bounded one attempt is transient. Examples are an `http.Client.Timeout` you set with `WithHTTPClient` and the built-in transport's 15-second wait for response headers. When the timeout matches `context.DeadlineExceeded`, the error carries httpclient's `AttemptTimeout` mark, so `httpclient.IsTransient` and `httpclient.IsAttemptTimeout` agree with `IsTransient`. A mark your own transport sets is kept the same way.
+- While that context is still live, a timeout that bounded one attempt is transient. Examples are an `http.Client.Timeout` you set with `WithHTTPClient` and the built-in transport's 15-second wait for response headers.
+- Such a timeout carries httpclient's `AttemptTimeout` mark when it matches `context.DeadlineExceeded`, and a mark your own transport sets is kept while the context is live. The mark says that one attempt's bound ended the request, so `httpclient.IsAttemptTimeout` reports it. The verdict is `IsTransient`'s: a timeout your transport also marks `httpclient.Permanent` keeps the mark and is not transient. `httpclient.IsTransient` agrees with `IsTransient` in every case.
 - A 200 that no Jellyfin server writes is an `*UnusableAnswerError` naming its `Reason`. An HTML page, an empty body, a server-info answer with no id and a library with no folder list are examples.
 - An answer over the body cap is a `*ResponseTooLargeError`.
 - An item listing holding fewer items than its record count, or a name search that reached the 100-candidate limit, is a `*ShortAnswerError`. It is returned beside the items read, and an item missing from them is not known to be absent.
@@ -24,7 +25,7 @@ The built-in transport retries a read in these cases, with backoff that honors `
 - every 5xx other than 501, 505, 506, 508, 510 and 511
 - transient network errors
 
-The built-in transport retries a read only until its response headers arrive. A failure while jellyapi reads the body is returned to you, and its `IsTransient` says whether a new call can help.
+Retries stop once the built-in transport hands a response to jellyapi. A failure while jellyapi reads that response's body is returned to you, and its `IsTransient` says whether a new call can help.
 
 A read makes 3 attempts by default, the first included, which `WithMaxAttempts` changes. The base delay is 200 ms, which `WithBaseDelay` changes. The first wait falls between half the base delay and all of it, and each later wait doubles, unless `Retry-After` sets it. A call whose context has no deadline stops after 30 seconds, which `WithTimeout` changes.
 
@@ -32,7 +33,7 @@ A read makes 3 attempts by default, the first included, which `WithMaxAttempts` 
 
 ## Watching requests
 
-`WithObserver` takes an `httpclient.Observer`. The built-in transport reports each try of a request to its `Attempt` func and the whole request to its `Outcome` func, up to the response headers. jellyapi's read of the body is not part of either. An attempt holds the try's number, status, transport cause, duration and the wait before the next try. A record never holds a header, a body or a URL. An error's text can still name the address a connection failed on.
+`WithObserver` takes an `httpclient.Observer`. The built-in transport reports each try of a request to its `Attempt` func and the whole request to its `Outcome` func, up to the response headers. jellyapi's read of the body is not part of either. An attempt holds the try's number, status, transport cause, duration and the wait before the next try. A record never holds a header, a body, a URL or the address a connection failed on.
 
 To count retries, count the attempts followed by a wait:
 

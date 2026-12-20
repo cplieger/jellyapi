@@ -244,6 +244,10 @@ func newHTTPClient(o *options) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return withRetries(o, base), nil
+}
+
+func withRetries(o *options, base http.RoundTripper) *http.Client {
 	// TransportConfig reads MaxAttempts 0 as "take the default 3", so a caller
 	// asking for no retries (n < 1) maps to -1, which tries once.
 	attempts := o.attempts
@@ -254,7 +258,7 @@ func newHTTPClient(o *options) (*http.Client, error) {
 		MaxAttempts: attempts,
 		BaseDelay:   o.baseDelay,
 		Observer:    o.observer,
-	}), nil
+	})
 }
 
 func newBaseTransport(o *options) (*http.Transport, error) {
@@ -349,9 +353,8 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	return c.decodeBody(ctx, method, route, resp.Body, result)
 }
 
-// live reports whether the call's context had not ended when a failure came
-// back. A deadline already passed counts as ended before its timer fires, so
-// the call's budget wins a tie with an attempt's own timer.
+// live is false once ctx has ended, and for a deadline already past before
+// its timer fires, so the call's budget wins a tie with an attempt's timer.
 func live(ctx context.Context) bool {
 	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
 		return false
@@ -417,8 +420,8 @@ func hasNonSpace(r io.Reader) bool {
 
 // countingReader counts the bytes read and keeps the first read error other
 // than io.EOF, which tells a transfer cut short from a body that ended. It
-// reads nothing after that error, so a body that blocks once a read has failed
-// never spends the rest of the call's budget.
+// reads nothing after it, so a body that blocks after a failed read never
+// spends the rest of the call's budget.
 type countingReader struct {
 	r   io.Reader
 	err error

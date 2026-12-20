@@ -93,7 +93,7 @@ type TransportError struct {
 	transient bool
 }
 
-var errAttemptBound = errors.New("attempt bound expired")
+var errTransportFailure = errors.New("transport failure")
 
 // newTransportError keeps only the cause class, the transience and a fixed
 // sentinel of err: the rest of its chain names the dialed address. live is
@@ -112,14 +112,14 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 	// context bounded one attempt (an http.Client.Timeout) and is marked.
 	if live && (e.ended == context.DeadlineExceeded || httpclient.IsAttemptTimeout(err)) {
 		err = httpclient.AttemptTimeout(err)
-		e.chain = httpclient.AttemptTimeout(cmp.Or(e.ended, errAttemptBound))
+		e.chain = httpclient.AttemptTimeout(cmp.Or(e.ended, errTransportFailure))
 	}
 	e.Cause = httpclient.CauseOf(err)
 	e.transient = live && httpclient.IsTransient(err)
-	// httpclient.IsTransient reads the mark before the error's own verdict, so a
-	// verdict the mark did not win on err (a Permanent mark) goes over it.
-	if httpclient.IsAttemptTimeout(e.chain) && !e.transient {
-		e.chain = httpclient.Permanent(e.chain)
+	// httpclient.IsTransient reads the mark before the error's own verdict, so
+	// a mark that lost on err goes under Permanent, as does err's own veto.
+	if httpclient.IsPermanent(err) || (httpclient.IsAttemptTimeout(e.chain) && !e.transient) {
+		e.chain = httpclient.Permanent(cmp.Or(e.chain, errTransportFailure))
 	}
 	return e
 }
@@ -133,14 +133,15 @@ func (e *TransportError) Error() string {
 }
 
 // Unwrap returns the context error or io.ErrUnexpectedEOF that ended the
-// request, or nil. A failure the call's live context met with an attempt's
-// own bound comes under httpclient's AttemptTimeout mark, over a fixed
-// stand-in when no sentinel matched, and a verdict the mark does not win under
-// httpclient's Permanent mark over that. Error renders neither mark.
+// request, a fixed stand-in for another failure that carries a mark, or nil.
+// httpclient's AttemptTimeout mark is on it when an attempt's own bound ended
+// the request while the call's context was live, and httpclient's Permanent
+// mark over that when the failure is terminal or its transport marked it so.
+// Error renders neither mark.
 func (e *TransportError) Unwrap() error { return e.chain }
 
-// IsTransient reports whether another call can succeed: false once the call's
-// own context had ended, else [httpclient.IsTransient] of the failure.
+// IsTransient reports whether a new call is worth trying: false once the
+// call's own context had ended, else [httpclient.IsTransient] of the failure.
 func (e *TransportError) IsTransient() bool { return e.transient }
 
 // ResponseTooLargeError is an answer whose body exceeds the read cap
