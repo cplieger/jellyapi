@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -294,12 +295,94 @@ func TestTransportErrorKeepsTheCause(t *testing.T) {
 	}
 }
 
+func TestStatusErrorIsTransientMatchesHTTPClient(t *testing.T) {
+	for code := 100; code <= 999; code++ {
+		want := httpclient.NewStatusError(code, 0).IsTransient()
+		if got := (&StatusError{Code: code}).IsTransient(); got != want {
+			t.Errorf("HTTP %d: IsTransient() = %v, want %v", code, got, want)
+		}
+	}
+}
+
+type timeoutErr struct{}
+
+func (timeoutErr) Error() string   { return "i/o timeout" }
+func (timeoutErr) Timeout() bool   { return true }
+func (timeoutErr) Temporary() bool { return false }
+
+func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	t.Cleanup(srv.Close)
+	stallBody := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("{"))
+		w.(http.Flusher).Flush()
+		<-release
+	}))
+	t.Cleanup(stallBody.Close)
+	t.Cleanup(func() { close(release) })
+	wrapping := func(*http.Request) (*http.Response, error) { return nil, fmt.Errorf("proxy hop: %w", timeoutErr{}) }
+	marking := func(*http.Request) (*http.Response, error) {
+		return nil, httpclient.AttemptTimeout(os.ErrDeadlineExceeded)
+	}
+	late := func(req *http.Request) (*http.Response, error) {
+		<-req.Context().Done()
+		return nil, fmt.Errorf("proxy hop: %w", timeoutErr{})
+	}
+	cases := []struct {
+		name                         string
+		client                       *Client
+		callerDeadline               time.Duration
+		attempt, transient, deadline bool
+	}{
+		{"the client's own timeout", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})), 0, true, true, true},
+		{"the caller's deadline", newTestClient(t, srv.URL, WithMaxAttempts(1)), 20 * time.Millisecond, false, false, true},
+		{"a timeout a transport wraps", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(wrapping)})), 0, false, true, false},
+		{"a transport's own mark", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(marking)})), 0, true, true, false},
+		{"a timeout after the caller's deadline", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(late)})), 20 * time.Millisecond, false, false, false},
+		{"the caller's deadline on the body", newTestClient(t, stallBody.URL, WithMaxAttempts(1)), 20 * time.Millisecond, false, false, true},
+		{"the client's timeout on the body", newTestClient(t, stallBody.URL, WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})), 0, true, true, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			if tc.callerDeadline > 0 {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeout(ctx, tc.callerDeadline)
+				defer cancel()
+			}
+			_, err := tc.client.Identity(ctx)
+			te, ok := errors.AsType[*TransportError](err)
+			if !ok || te.Cause != httpclient.CauseTimeout {
+				t.Fatalf("err = %v, want a *TransportError with cause timeout", err)
+			}
+			if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
+				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v", te.IsTransient(), httpclient.IsTransient(err), tc.transient)
+			}
+			if got := httpclient.IsAttemptTimeout(err); got != tc.attempt {
+				t.Errorf("IsAttemptTimeout = %v, want %v", got, tc.attempt)
+			}
+			if tc.attempt && httpclient.CauseOf(err) != httpclient.CauseTimeout {
+				t.Errorf("CauseOf = %v, want timeout", httpclient.CauseOf(err))
+			}
+			if strings.Contains(err.Error(), "attempt") {
+				t.Errorf("Error() = %q, names the mark", err)
+			}
+			if got := errors.Is(err, context.DeadlineExceeded); got != tc.deadline {
+				t.Errorf("errors.Is(err, context.DeadlineExceeded) = %v, want %v", got, tc.deadline)
+			}
+		})
+	}
+}
+
 func TestStatusErrorIsMatchesHTTPClient(t *testing.T) {
 	sentinels := []error{
 		httpclient.ErrUnauthorized, httpclient.ErrForbidden, httpclient.ErrRateLimited, httpclient.ErrServerError,
 		fs.ErrNotExist, context.DeadlineExceeded,
 	}
-	for code := 100; code <= 699; code++ {
+	for code := 100; code <= 999; code++ {
 		se := &StatusError{Method: http.MethodGet, Path: "/System/Info", Code: code}
 		for _, target := range sentinels {
 			want := errors.Is(httpclient.NewStatusError(code, 0), target)
@@ -317,7 +400,7 @@ func TestStatusErrorIsMatchesHTTPClient(t *testing.T) {
 }
 
 func TestStatusErrorOwnClasses(t *testing.T) {
-	for code := 100; code <= 699; code++ {
+	for code := 100; code <= 999; code++ {
 		se := &StatusError{Method: http.MethodGet, Path: "/System/Info", Code: code}
 		wantNotFound := code == http.StatusNotFound
 		wantRejected := code >= 400 && code < 500 && code != http.StatusUnauthorized && code != http.StatusForbidden && code != http.StatusNotFound

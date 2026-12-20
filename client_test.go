@@ -134,34 +134,6 @@ func TestStatusClasses(t *testing.T) {
 	}
 }
 
-func TestStatusErrorTransient(t *testing.T) {
-	cases := []struct {
-		code      int
-		transient bool
-	}{
-		{400, false},
-		{401, false},
-		{408, true},
-		{415, false},
-		{429, false},
-		{500, true},
-		{501, false},
-		{502, true},
-		{503, true},
-		{504, true},
-		{302, false},
-		{600, false},
-	}
-	for _, tc := range cases {
-		t.Run(strconv.Itoa(tc.code), func(t *testing.T) {
-			e := &StatusError{Code: tc.code}
-			if got := e.IsTransient(); got != tc.transient {
-				t.Errorf("IsTransient() = %v, want %v", got, tc.transient)
-			}
-		})
-	}
-}
-
 func TestReadsAreRetried(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -596,8 +568,12 @@ func TestWithTimeout(t *testing.T) {
 			t.Cleanup(func() { close(release) })
 			start := time.Now()
 			_, err := newTestClient(t, srv.URL, append(opts, WithMaxAttempts(1))...).Identity(t.Context())
-			if _, ok := errors.AsType[*TransportError](err); !ok || !errors.Is(err, context.DeadlineExceeded) {
-				t.Errorf("err = %v, want a *TransportError matching context.DeadlineExceeded", err)
+			te, ok := errors.AsType[*TransportError](err)
+			if !ok || !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("err = %v, want a *TransportError matching context.DeadlineExceeded", err)
+			}
+			if te.IsTransient() || httpclient.IsTransient(err) || httpclient.IsAttemptTimeout(err) {
+				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, IsAttemptTimeout %v, want the call's budget terminal and unmarked", te.IsTransient(), httpclient.IsTransient(err), httpclient.IsAttemptTimeout(err))
 			}
 			// The transport's own 15s header timeout would also end the call.
 			if elapsed := time.Since(start); elapsed > 5*time.Second {
