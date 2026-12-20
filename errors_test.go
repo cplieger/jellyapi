@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/httpclient/v2"
@@ -113,6 +115,14 @@ func TestNoErrorRendersTheKey(t *testing.T) {
 		"cut body":      identity(bodyServer(t, info[:10], len(info))),
 		"over-cap body": identity(bodyServer(t, info, 0), WithMaxBodyBytes(10)),
 		"unusable":      identity(bodyServer(t, "<html>"+secretPath+"</html>", 0)),
+		"marked timeout": func(t *testing.T) ([]string, error) {
+			leak := roundTripFunc(func(*http.Request) (*http.Response, error) {
+				inner := fmt.Errorf("dial jfaddr-4242 key %s: %w", secretKeyText, context.DeadlineExceeded)
+				return nil, httpclient.Permanent(httpclient.AttemptTimeout(inner))
+			})
+			_, err := newTestClient(t, "http://jellyfin"+secretBase, WithHTTPClient(&http.Client{Transport: leak})).Identity(t.Context())
+			return []string{"jfaddr-4242"}, err
+		},
 		"search refused": func(t *testing.T) ([]string, error) {
 			c, err := New("http://jellyfin.example", secretKey)
 			if err != nil {
@@ -308,53 +318,52 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
 	t.Cleanup(srv.Close)
-	stallBody := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("{"))
-		w.(http.Flusher).Flush()
-		<-release
-	}))
-	t.Cleanup(stallBody.Close)
 	t.Cleanup(func() { close(release) })
-	wrapping := func(*http.Request) (*http.Response, error) {
-		return nil, fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
+	via := func(rt roundTripFunc) []Option { return []Option{WithHTTPClient(&http.Client{Transport: rt})} }
+	fails := func(err error) roundTripFunc {
+		return func(*http.Request) (*http.Response, error) { return nil, err }
 	}
-	marking := func(*http.Request) (*http.Response, error) {
-		return nil, httpclient.AttemptTimeout(os.ErrDeadlineExceeded)
+	late := func(err error) roundTripFunc {
+		return func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+			return nil, err
+		}
 	}
-	bare := func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded }
-	late := func(req *http.Request) (*http.Response, error) {
-		<-req.Context().Done()
-		return nil, fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
+	callerDeadline := func(t *testing.T) context.Context {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
 	}
+	passed := func(t *testing.T) context.Context { return pastDeadline{t.Context()} }
+	wrapped := fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
 	cases := []struct {
+		ctx                          func(*testing.T) context.Context
 		name                         string
-		client                       *Client
-		callerDeadline               time.Duration
+		opts                         []Option
+		cause                        httpclient.Cause
 		attempt, transient, deadline bool
 	}{
-		{"the client's own timeout", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})), 0, true, true, true},
-		{"the caller's deadline", newTestClient(t, srv.URL, WithMaxAttempts(1)), 20 * time.Millisecond, false, false, true},
-		{"a timeout a transport wraps", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(wrapping)})), 0, false, true, false},
-		{"a transport's bare deadline", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(bare)})), 0, true, true, true},
-		{"a transport's own mark", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(marking)})), 0, true, true, false},
-		{"a timeout after the caller's deadline", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(late)})), 20 * time.Millisecond, false, false, false},
-		{"the caller's deadline on the body", newTestClient(t, stallBody.URL, WithMaxAttempts(1)), 20 * time.Millisecond, false, false, true},
-		{"the client's timeout on the body", newTestClient(t, stallBody.URL, WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})), 0, true, true, true},
+		{nil, "the client's own timeout", []Option{WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})}, httpclient.CauseTimeout, true, true, true},
+		{callerDeadline, "the caller's deadline", []Option{WithMaxAttempts(1)}, httpclient.CauseTimeout, false, false, true},
+		{nil, "a timeout a transport wraps", via(fails(wrapped)), httpclient.CauseTimeout, false, true, false},
+		{nil, "a transport's bare deadline", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, true, true, true},
+		{nil, "a transport's own mark", via(fails(httpclient.AttemptTimeout(os.ErrDeadlineExceeded))), httpclient.CauseTimeout, true, true, false},
+		{nil, "a transport's permanent mark", via(fails(httpclient.Permanent(httpclient.AttemptTimeout(os.ErrDeadlineExceeded)))), httpclient.CauseTimeout, true, false, false},
+		{callerDeadline, "a timeout after the caller's deadline", via(late(wrapped)), httpclient.CauseTimeout, false, false, false},
+		{passed, "a deadline passed before its timer fired", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, false, false, true},
+		{callerDeadline, "a cut transfer after the caller's deadline", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
+		{nil, "a canceled call", via(fails(context.Canceled)), httpclient.CauseUnknown, false, false, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
-			if tc.callerDeadline > 0 {
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithTimeout(ctx, tc.callerDeadline)
-				defer cancel()
+			if tc.ctx != nil {
+				ctx = tc.ctx(t)
 			}
-			_, err := tc.client.Identity(ctx)
+			_, err := newTestClient(t, srv.URL, tc.opts...).Identity(ctx)
 			te, ok := errors.AsType[*TransportError](err)
-			if !ok || te.Cause != httpclient.CauseTimeout {
-				t.Fatalf("err = %v, want a *TransportError with cause timeout", err)
+			if !ok || te.Cause != tc.cause {
+				t.Fatalf("err = %v, want a *TransportError with cause %v", err, tc.cause)
 			}
 			if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
 				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v", te.IsTransient(), httpclient.IsTransient(err), tc.transient)
@@ -362,15 +371,108 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 			if got := httpclient.IsAttemptTimeout(err); got != tc.attempt {
 				t.Errorf("IsAttemptTimeout = %v, want %v", got, tc.attempt)
 			}
-			if tc.attempt && httpclient.CauseOf(err) != httpclient.CauseTimeout {
-				t.Errorf("CauseOf = %v, want timeout", httpclient.CauseOf(err))
+			if got := httpclient.CauseOf(err); tc.attempt && got != httpclient.CauseTimeout {
+				t.Errorf("CauseOf = %v, want timeout", got)
 			}
 			if strings.Contains(err.Error(), "attempt") {
 				t.Errorf("Error() = %q, names the mark", err)
 			}
+			if got := strings.HasSuffix(err.Error(), ": "+context.DeadlineExceeded.Error()); got != tc.deadline {
+				t.Errorf("Error() = %q, ends with the deadline's text: %v, want %v", err, got, tc.deadline)
+			}
 			if got := errors.Is(err, context.DeadlineExceeded); got != tc.deadline {
 				t.Errorf("errors.Is(err, context.DeadlineExceeded) = %v, want %v", got, tc.deadline)
 			}
+		})
+	}
+}
+
+// pastDeadline is a context whose deadline has passed while its timer has not
+// fired yet.
+type pastDeadline struct{ context.Context }
+
+func (pastDeadline) Deadline() (time.Time, bool) { return time.Now().Add(-time.Millisecond), true }
+
+// bodyStep is what one Read of a stallBody returns.
+type bodyStep struct {
+	err  error
+	data string
+}
+
+// stallBody returns its steps one per Read, then blocks until ctx ends and
+// returns ctx's error.
+type stallBody struct {
+	ctx   context.Context
+	steps []bodyStep
+	reads int
+}
+
+func (b *stallBody) Read(p []byte) (int, error) {
+	b.reads++
+	if b.reads <= len(b.steps) {
+		s := b.steps[b.reads-1]
+		return copy(p, s.data), s.err
+	}
+	<-b.ctx.Done()
+	return 0, b.ctx.Err()
+}
+
+func (*stallBody) Close() error { return nil }
+
+func TestTransportErrorOnTheBody(t *testing.T) {
+	open := []bodyStep{{data: "{"}}
+	cases := []struct {
+		name                                  string
+		steps                                 []bodyStep
+		clientTimeout, budget, callerDeadline time.Duration
+		took                                  time.Duration
+		attempt, transient, deadline          bool
+	}{
+		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: 50 * time.Millisecond, attempt: true, transient: true, deadline: true},
+		{name: "the caller's deadline", steps: open, callerDeadline: 50 * time.Millisecond, took: 50 * time.Millisecond, deadline: true},
+		{name: "the WithTimeout budget", steps: open, budget: 50 * time.Millisecond, took: 50 * time.Millisecond, deadline: true},
+		{name: "a read that fails once", steps: []bodyStep{{data: "{"}, {err: os.ErrDeadlineExceeded}}, transient: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var body *stallBody
+				rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					body = &stallBody{ctx: req.Context(), steps: tc.steps}
+					return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: body, Request: req}, nil
+				})
+				c := newTestClient(t, "http://jellyfin", WithHTTPClient(&http.Client{Timeout: tc.clientTimeout, Transport: rt}), WithTimeout(tc.budget))
+				ctx := t.Context()
+				if tc.callerDeadline > 0 {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, tc.callerDeadline)
+					defer cancel()
+				}
+				start := time.Now()
+				_, err := c.Identity(ctx)
+				te, ok := errors.AsType[*TransportError](err)
+				if !ok || te.Cause != httpclient.CauseTimeout {
+					t.Fatalf("err = %v, want a *TransportError with cause timeout", err)
+				}
+				if body == nil {
+					t.Fatal("the transport was never called")
+				}
+				if body.reads != 2 {
+					t.Errorf("the body was read %d times, want 2: the first answers, the second fails", body.reads)
+				}
+				if took := time.Since(start); took != tc.took {
+					t.Errorf("the call took %v, want %v", took, tc.took)
+				}
+				if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
+					t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v", te.IsTransient(), httpclient.IsTransient(err), tc.transient)
+				}
+				if got := httpclient.IsAttemptTimeout(err); got != tc.attempt {
+					t.Errorf("IsAttemptTimeout = %v, want %v", got, tc.attempt)
+				}
+				if got := errors.Is(err, context.DeadlineExceeded); got != tc.deadline {
+					t.Errorf("errors.Is(err, context.DeadlineExceeded) = %v, want %v", got, tc.deadline)
+				}
+			})
 		})
 	}
 }

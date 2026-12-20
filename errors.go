@@ -81,13 +81,11 @@ func (e *StatusError) IsTransient() bool {
 
 // TransportError is a request that got no complete answer: the connection
 // failed, the transfer was cut short or the context ended. It renders the
-// method, the route and the [httpclient.Cause] only, never the server's
-// address. errors.Is matches context.Canceled, context.DeadlineExceeded or
-// io.ErrUnexpectedEOF when one of them ended the request, and
-// [httpclient.IsAttemptTimeout] reports a deadline that bounded one attempt.
+// method, the route, the [httpclient.Cause] and the context error or
+// io.ErrUnexpectedEOF that ended the request, never the server's address.
 type TransportError struct {
-	ended  error // the sentinel Error renders
-	chain  error // what Unwrap returns
+	ended  error
+	chain  error
 	Method string
 	// Path is the route the call sent, which never holds the API key.
 	Path      string
@@ -95,7 +93,6 @@ type TransportError struct {
 	transient bool
 }
 
-// errAttemptBound stands under an AttemptTimeout mark that matched no sentinel.
 var errAttemptBound = errors.New("attempt bound expired")
 
 // newTransportError keeps only the cause class, the transience and a fixed
@@ -119,6 +116,11 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 	}
 	e.Cause = httpclient.CauseOf(err)
 	e.transient = live && httpclient.IsTransient(err)
+	// httpclient.IsTransient reads the mark before the error's own verdict, so a
+	// verdict the mark did not win on err (a Permanent mark) goes over it.
+	if httpclient.IsAttemptTimeout(e.chain) && !e.transient {
+		e.chain = httpclient.Permanent(e.chain)
+	}
 	return e
 }
 
@@ -131,11 +133,14 @@ func (e *TransportError) Error() string {
 }
 
 // Unwrap returns the context error or io.ErrUnexpectedEOF that ended the
-// request, under httpclient's AttemptTimeout mark when an attempt's own bound
-// ended it, or nil.
+// request, or nil. A failure the call's live context met with an attempt's
+// own bound comes under httpclient's AttemptTimeout mark, over a fixed
+// stand-in when no sentinel matched, and a verdict the mark does not win under
+// httpclient's Permanent mark over that. Error renders neither mark.
 func (e *TransportError) Unwrap() error { return e.chain }
 
-// IsTransient is [httpclient.IsTransient] of the failure.
+// IsTransient reports whether another call can succeed: false once the call's
+// own context had ended, else [httpclient.IsTransient] of the failure.
 func (e *TransportError) IsTransient() bool { return e.transient }
 
 // ResponseTooLargeError is an answer whose body exceeds the read cap

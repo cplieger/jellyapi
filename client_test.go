@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/cplieger/go/httpclient/v2"
@@ -560,27 +562,54 @@ func TestWithTimeout(t *testing.T) {
 		"zero is ignored":  {WithTimeout(50 * time.Millisecond), WithTimeout(0)},
 		"negative ignored": {WithTimeout(50 * time.Millisecond), WithTimeout(-time.Second)},
 	}
+	stall := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		<-req.Context().Done()
+		return nil, req.Context().Err()
+	})
 	for name, opts := range cases {
 		t.Run(name, func(t *testing.T) {
-			release := make(chan struct{})
-			srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
-			t.Cleanup(srv.Close)
-			t.Cleanup(func() { close(release) })
-			start := time.Now()
-			_, err := newTestClient(t, srv.URL, append(opts, WithMaxAttempts(1))...).Identity(t.Context())
-			te, ok := errors.AsType[*TransportError](err)
-			if !ok || !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatalf("err = %v, want a *TransportError matching context.DeadlineExceeded", err)
-			}
-			if te.IsTransient() || httpclient.IsTransient(err) || httpclient.IsAttemptTimeout(err) {
-				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, IsAttemptTimeout %v, want the call's budget terminal and unmarked", te.IsTransient(), httpclient.IsTransient(err), httpclient.IsAttemptTimeout(err))
-			}
-			// The transport's own 15s header timeout would also end the call.
-			if elapsed := time.Since(start); elapsed > 5*time.Second {
-				t.Errorf("the call took %v, so the 50ms ceiling did not end it", elapsed)
-			}
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				_, err := newTestClient(t, "http://jellyfin", append(opts, WithHTTPClient(&http.Client{Transport: stall}))...).Identity(t.Context())
+				te, ok := errors.AsType[*TransportError](err)
+				if !ok || !errors.Is(err, context.DeadlineExceeded) {
+					t.Fatalf("err = %v, want a *TransportError matching context.DeadlineExceeded", err)
+				}
+				if te.IsTransient() || httpclient.IsTransient(err) || httpclient.IsAttemptTimeout(err) {
+					t.Errorf("IsTransient() %v, httpclient.IsTransient %v, IsAttemptTimeout %v, want the call's budget terminal and unmarked", te.IsTransient(), httpclient.IsTransient(err), httpclient.IsAttemptTimeout(err))
+				}
+				if took := time.Since(start); took != 50*time.Millisecond {
+					t.Errorf("the call took %v, want the 50ms budget", took)
+				}
+			})
 		})
 	}
+}
+
+func TestBuiltInTransportBoundsTheHeaderWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		base, err := newBaseTransport(&options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		srvConn, cliConn := net.Pipe()
+		defer srvConn.Close()
+		base.DialContext = func(context.Context, string, string) (net.Conn, error) { return cliConn, nil }
+		defer base.CloseIdleConnections()
+		go func() { _, _ = io.Copy(io.Discard, srvConn) }()
+		start := time.Now()
+		_, err = newTestClient(t, "http://jellyfin", WithHTTPClient(&http.Client{Transport: base})).Identity(t.Context())
+		if took := time.Since(start); took != perAttemptHeaderTimeout {
+			t.Errorf("the call took %v, want the %v header bound", took, perAttemptHeaderTimeout)
+		}
+		te, ok := errors.AsType[*TransportError](err)
+		if !ok || te.Cause != httpclient.CauseTimeout {
+			t.Fatalf("err = %v, want a *TransportError with cause timeout", err)
+		}
+		if !te.IsTransient() || !httpclient.IsAttemptTimeout(err) {
+			t.Errorf("IsTransient() %v, IsAttemptTimeout %v, want an attempt's bound, transient and marked", te.IsTransient(), httpclient.IsAttemptTimeout(err))
+		}
+	})
 }
 
 func TestWithBaseDelayIgnoresNonPositive(t *testing.T) {
