@@ -304,12 +304,6 @@ func TestStatusErrorIsTransientMatchesHTTPClient(t *testing.T) {
 	}
 }
 
-type timeoutErr struct{}
-
-func (timeoutErr) Error() string   { return "i/o timeout" }
-func (timeoutErr) Timeout() bool   { return true }
-func (timeoutErr) Temporary() bool { return false }
-
 func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
@@ -323,13 +317,16 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 	}))
 	t.Cleanup(stallBody.Close)
 	t.Cleanup(func() { close(release) })
-	wrapping := func(*http.Request) (*http.Response, error) { return nil, fmt.Errorf("proxy hop: %w", timeoutErr{}) }
+	wrapping := func(*http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
+	}
 	marking := func(*http.Request) (*http.Response, error) {
 		return nil, httpclient.AttemptTimeout(os.ErrDeadlineExceeded)
 	}
+	bare := func(*http.Request) (*http.Response, error) { return nil, context.DeadlineExceeded }
 	late := func(req *http.Request) (*http.Response, error) {
 		<-req.Context().Done()
-		return nil, fmt.Errorf("proxy hop: %w", timeoutErr{})
+		return nil, fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
 	}
 	cases := []struct {
 		name                         string
@@ -340,6 +337,7 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		{"the client's own timeout", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})), 0, true, true, true},
 		{"the caller's deadline", newTestClient(t, srv.URL, WithMaxAttempts(1)), 20 * time.Millisecond, false, false, true},
 		{"a timeout a transport wraps", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(wrapping)})), 0, false, true, false},
+		{"a transport's bare deadline", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(bare)})), 0, true, true, true},
 		{"a transport's own mark", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(marking)})), 0, true, true, false},
 		{"a timeout after the caller's deadline", newTestClient(t, srv.URL, WithHTTPClient(&http.Client{Transport: roundTripFunc(late)})), 20 * time.Millisecond, false, false, false},
 		{"the caller's deadline on the body", newTestClient(t, stallBody.URL, WithMaxAttempts(1)), 20 * time.Millisecond, false, false, true},
