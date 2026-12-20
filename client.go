@@ -324,7 +324,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
 	if err != nil {
-		return newTransportError(method, route, err)
+		return newTransportError(method, route, err, ctx.Err() == nil)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", c.authHeader.Reveal())
@@ -334,7 +334,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return newTransportError(method, route, err)
+		return newTransportError(method, route, err, ctx.Err() == nil)
 	}
 	defer resp.Body.Close()
 
@@ -346,7 +346,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 		httpclient.DrainClose(resp.Body)
 		return nil
 	}
-	return c.decodeBody(method, route, resp.Body, result)
+	return c.decodeBody(ctx, method, route, resp.Body, result)
 }
 
 func isOK(code int) bool { return code == http.StatusOK }
@@ -357,7 +357,7 @@ func isNoContent(code int) bool { return code == http.StatusNoContent }
 // outranks every other failure, so an oversized body is always the typed
 // *ResponseTooLargeError; a failed read of the body is a *TransportError; a
 // body read to its end that is not one JSON value is an *UnusableAnswerError.
-func (c *Client) decodeBody(method, route string, body io.Reader, result any) error {
+func (c *Client) decodeBody(ctx context.Context, method, route string, body io.Reader, result any) error {
 	// One byte past the cap detects an over-cap body; at the int64 maximum
 	// maxBody+1 would wrap negative, which io.LimitReader reads as zero bytes.
 	limit := c.maxBody
@@ -376,7 +376,7 @@ func (c *Client) decodeBody(method, route string, body io.Reader, result any) er
 		return &ResponseTooLargeError{Method: method, Path: route, Limit: c.maxBody}
 	}
 	if cr.err != nil {
-		return newTransportError(method, route, cr.err)
+		return newTransportError(method, route, cr.err, ctx.Err() == nil)
 	}
 	unusable := func(r Reason) error { return &UnusableAnswerError{Method: method, Path: route, Reason: r} }
 	switch {
