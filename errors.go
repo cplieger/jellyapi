@@ -81,13 +81,11 @@ func (e *StatusError) IsTransient() bool {
 
 // TransportError is a request that got no complete answer: the connection
 // failed, the transfer was cut short or the context ended. It renders the
-// method, the route and the [httpclient.Cause] only, never the server's
-// address. errors.Is matches context.Canceled, context.DeadlineExceeded or
-// io.ErrUnexpectedEOF when one of them ended the request, and
-// [httpclient.IsAttemptTimeout] reports a deadline that bounded one attempt.
+// method, the route, the [httpclient.Cause] and the context error or
+// io.ErrUnexpectedEOF that ended the request, never the server's address.
 type TransportError struct {
-	ended  error // the sentinel Error renders
-	chain  error // what Unwrap returns
+	ended  error
+	chain  error
 	Method string
 	// Path is the route the call sent, which never holds the API key.
 	Path      string
@@ -95,8 +93,7 @@ type TransportError struct {
 	transient bool
 }
 
-// errAttemptBound stands under an AttemptTimeout mark that matched no sentinel.
-var errAttemptBound = errors.New("attempt bound expired")
+var errTransportFailure = errors.New("transport failure")
 
 // newTransportError keeps only the cause class, the transience and a fixed
 // sentinel of err: the rest of its chain names the dialed address. live is
@@ -115,10 +112,15 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 	// context bounded one attempt (an http.Client.Timeout) and is marked.
 	if live && (e.ended == context.DeadlineExceeded || httpclient.IsAttemptTimeout(err)) {
 		err = httpclient.AttemptTimeout(err)
-		e.chain = httpclient.AttemptTimeout(cmp.Or(e.ended, errAttemptBound))
+		e.chain = httpclient.AttemptTimeout(cmp.Or(e.ended, errTransportFailure))
 	}
 	e.Cause = httpclient.CauseOf(err)
 	e.transient = live && httpclient.IsTransient(err)
+	// httpclient.IsTransient reads the mark before the error's own verdict, so
+	// a mark that lost on err goes under Permanent, as does err's own veto.
+	if httpclient.IsPermanent(err) || (httpclient.IsAttemptTimeout(e.chain) && !e.transient) {
+		e.chain = httpclient.Permanent(cmp.Or(e.chain, errTransportFailure))
+	}
 	return e
 }
 
@@ -131,11 +133,15 @@ func (e *TransportError) Error() string {
 }
 
 // Unwrap returns the context error or io.ErrUnexpectedEOF that ended the
-// request, under httpclient's AttemptTimeout mark when an attempt's own bound
-// ended it, or nil.
+// request, a fixed stand-in for another failure that carries a mark, or nil.
+// httpclient's AttemptTimeout mark is on it when an attempt's own bound ended
+// the request while the call's context was live, and httpclient's Permanent
+// mark over that when the failure is terminal or its transport marked it so.
+// Error renders neither mark.
 func (e *TransportError) Unwrap() error { return e.chain }
 
-// IsTransient is [httpclient.IsTransient] of the failure.
+// IsTransient reports whether a new call is worth trying: false once the
+// call's own context had ended, else [httpclient.IsTransient] of the failure.
 func (e *TransportError) IsTransient() bool { return e.transient }
 
 // ResponseTooLargeError is an answer whose body exceeds the read cap

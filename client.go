@@ -244,6 +244,10 @@ func newHTTPClient(o *options) (*http.Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	return withRetries(o, base), nil
+}
+
+func withRetries(o *options, base http.RoundTripper) *http.Client {
 	// TransportConfig reads MaxAttempts 0 as "take the default 3", so a caller
 	// asking for no retries (n < 1) maps to -1, which tries once.
 	attempts := o.attempts
@@ -254,7 +258,7 @@ func newHTTPClient(o *options) (*http.Client, error) {
 		MaxAttempts: attempts,
 		BaseDelay:   o.baseDelay,
 		Observer:    o.observer,
-	}), nil
+	})
 }
 
 func newBaseTransport(o *options) (*http.Transport, error) {
@@ -324,7 +328,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
 	if err != nil {
-		return newTransportError(method, route, err, ctx.Err() == nil)
+		return newTransportError(method, route, err, live(ctx))
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", c.authHeader.Reveal())
@@ -334,7 +338,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return newTransportError(method, route, err, ctx.Err() == nil)
+		return newTransportError(method, route, err, live(ctx))
 	}
 	defer resp.Body.Close()
 
@@ -347,6 +351,15 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 		return nil
 	}
 	return c.decodeBody(ctx, method, route, resp.Body, result)
+}
+
+// live is false once ctx has ended, and for a deadline already past before
+// its timer fires, so the call's budget wins a tie with an attempt's timer.
+func live(ctx context.Context) bool {
+	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
+		return false
+	}
+	return ctx.Err() == nil
 }
 
 func isOK(code int) bool { return code == http.StatusOK }
@@ -376,7 +389,7 @@ func (c *Client) decodeBody(ctx context.Context, method, route string, body io.R
 		return &ResponseTooLargeError{Method: method, Path: route, Limit: c.maxBody}
 	}
 	if cr.err != nil {
-		return newTransportError(method, route, cr.err, ctx.Err() == nil)
+		return newTransportError(method, route, cr.err, live(ctx))
 	}
 	unusable := func(r Reason) error { return &UnusableAnswerError{Method: method, Path: route, Reason: r} }
 	switch {
@@ -406,7 +419,9 @@ func hasNonSpace(r io.Reader) bool {
 }
 
 // countingReader counts the bytes read and keeps the first read error other
-// than io.EOF, which tells a transfer cut short from a body that ended.
+// than io.EOF, which tells a transfer cut short from a body that ended. It
+// reads nothing after it, so a body that blocks after a failed read never
+// spends the rest of the call's budget.
 type countingReader struct {
 	r   io.Reader
 	err error
@@ -414,9 +429,12 @@ type countingReader struct {
 }
 
 func (cr *countingReader) Read(p []byte) (int, error) {
+	if cr.err != nil {
+		return 0, cr.err
+	}
 	n, err := cr.r.Read(p)
 	cr.n += int64(n)
-	if err != nil && !errors.Is(err, io.EOF) && cr.err == nil {
+	if err != nil && !errors.Is(err, io.EOF) {
 		cr.err = err
 	}
 	return n, err
