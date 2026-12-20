@@ -1,6 +1,7 @@
 package jellyapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -34,11 +35,8 @@ var (
 
 // StatusError is an answer whose status the call does not accept, after any
 // retries are spent. errors.Is matches it against httpclient's class sentinels
-// as [httpclient.StatusError] does ([httpclient.ErrUnauthorized] for 401,
-// [httpclient.ErrForbidden] for 403, [httpclient.ErrRateLimited] for 429,
-// [httpclient.ErrServerError] for 500 and above), against [ErrNotFound] for 404
-// and against [ErrRejected] for any other 4xx but 401 and 403. A 1xx, a 2xx the
-// call does not accept or a 3xx (redirects are never followed) matches none.
+// as [httpclient.StatusError.Is] does, against [ErrNotFound] for 404 and
+// against [ErrRejected] for any other 4xx but 401 and 403.
 type StatusError struct {
 	Method string
 	// Path is the route the call sent, which never holds the API key.
@@ -56,8 +54,7 @@ func (e *StatusError) Error() string {
 	return msg
 }
 
-// Is reports what [httpclient.StatusError.Is] reports for Code, so it matches
-// httpclient's status-class sentinels in every httpclient version.
+// Is reports what [httpclient.StatusError.Is] reports for Code.
 func (e *StatusError) Is(target error) bool {
 	se := httpclient.StatusError{Code: e.Code}
 	return se.Is(target)
@@ -75,20 +72,22 @@ func (e *StatusError) Unwrap() error {
 	return nil
 }
 
-// IsTransient reports whether [httpclient.Do] retries e by default:
-// [httpclient.IsRetryableStatus] less 429, which only a rate-limit option
-// retries.
+// IsTransient reports what [httpclient.StatusError.IsTransient] reports for
+// Code.
 func (e *StatusError) IsTransient() bool {
-	return e.Code != http.StatusTooManyRequests && httpclient.IsRetryableStatus(e.Code)
+	se := httpclient.StatusError{Code: e.Code}
+	return se.IsTransient()
 }
 
 // TransportError is a request that got no complete answer: the connection
 // failed, the transfer was cut short or the context ended. It renders the
 // method, the route and the [httpclient.Cause] only, never the server's
 // address. errors.Is matches context.Canceled, context.DeadlineExceeded or
-// io.ErrUnexpectedEOF when one of them ended the request.
+// io.ErrUnexpectedEOF when one of them ended the request, and
+// [httpclient.IsAttemptTimeout] reports a deadline that bounded one attempt.
 type TransportError struct {
-	ended  error
+	ended  error // the sentinel Error renders
+	chain  error // what Unwrap returns
 	Method string
 	// Path is the route the call sent, which never holds the API key.
 	Path      string
@@ -96,21 +95,30 @@ type TransportError struct {
 	transient bool
 }
 
+// errAttemptBound stands under an AttemptTimeout mark that matched no sentinel.
+var errAttemptBound = errors.New("attempt bound expired")
+
 // newTransportError keeps only the cause class, the transience and a fixed
-// sentinel of err: the rest of its chain names the dialed address.
-func newTransportError(method, route string, err error) *TransportError {
-	e := &TransportError{
-		Method:    method,
-		Path:      route,
-		Cause:     httpclient.CauseOf(err),
-		transient: httpclient.IsTransient(err),
-	}
+// sentinel of err: the rest of its chain names the dialed address. live is
+// whether the call's own context, the caller's with WithTimeout's budget, had
+// not ended when err came back.
+func newTransportError(method, route string, err error, live bool) *TransportError {
+	e := &TransportError{Method: method, Path: route}
 	for _, s := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
 		if errors.Is(err, s) {
 			e.ended = s
 			break
 		}
 	}
+	e.chain = e.ended
+	// httpclient reads a bare deadline as the caller's, so one under a live call
+	// context bounded one attempt (an http.Client.Timeout) and is marked.
+	if live && (e.ended == context.DeadlineExceeded || httpclient.IsAttemptTimeout(err)) {
+		err = httpclient.AttemptTimeout(err)
+		e.chain = httpclient.AttemptTimeout(cmp.Or(e.ended, errAttemptBound))
+	}
+	e.Cause = httpclient.CauseOf(err)
+	e.transient = live && httpclient.IsTransient(err)
 	return e
 }
 
@@ -123,8 +131,9 @@ func (e *TransportError) Error() string {
 }
 
 // Unwrap returns the context error or io.ErrUnexpectedEOF that ended the
-// request, or nil.
-func (e *TransportError) Unwrap() error { return e.ended }
+// request, under httpclient's AttemptTimeout mark when an attempt's own bound
+// ended it, or nil.
+func (e *TransportError) Unwrap() error { return e.chain }
 
 // IsTransient is [httpclient.IsTransient] of the failure.
 func (e *TransportError) IsTransient() bool { return e.transient }
