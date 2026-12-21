@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -815,6 +816,31 @@ func TestNoProxyIgnoresTheEnvironment(t *testing.T) {
 		if tr.Proxy != nil {
 			t.Errorf("%s: the built-in transport has a Proxy, want none without WithProxy", name)
 		}
+	}
+}
+
+func TestAVetoBesideAnAttemptMarkEndsTheRetries(t *testing.T) {
+	mark := httpclient.AttemptTimeout(os.ErrDeadlineExceeded)
+	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
+	for name, refusal := range map[string]error{
+		"mark first": errors.Join(mark, veto),
+		"veto first": errors.Join(veto, mark),
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := 0
+			proxy := func(*http.Request) (*url.URL, error) {
+				asked++
+				return nil, refusal
+			}
+			_, err := newTestClient(t, statusServer(t, http.StatusOK), WithProxy(proxy), WithMaxAttempts(2)).Identity(t.Context())
+			if asked != 1 {
+				t.Errorf("the proxy function ran %d times, want 1", asked)
+			}
+			te, ok := errors.AsType[*TransportError](err)
+			if !ok || te.IsTransient() || httpclient.IsTransient(err) || !httpclient.IsAttemptTimeout(err) || !httpclient.IsPermanent(err) {
+				t.Errorf("err = %v, want a permanent *TransportError that keeps the attempt mark and is not transient", err)
+			}
+		})
 	}
 }
 

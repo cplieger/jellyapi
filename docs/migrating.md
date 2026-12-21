@@ -2,6 +2,11 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## A TransportError keeps httpclient's retry verdict
+
+- A `WithHTTPClient` transport or a `WithProxy` function can return an `httpclient.AttemptTimeout` mark or a context deadline joined with an error whose `IsTransient` reports false. For that error, `TransportError.IsTransient` now reports false, as `httpclient.IsTransient` does and as the built-in transport's retries already did. It reported true before, so code that retries on it no longer retries such a call. `httpclient.IsAttemptTimeout` and `httpclient.IsPermanent` both report true for that error.
+- jellyapi now requires at least `github.com/cplieger/go/httpclient/v2 v2.0.0-dev.25`, which starts no retry once the call's context has ended. Nothing in your code changes.
+
 ## jellyapi requires httpclient v2.0.0-dev.24
 
 - jellyapi now requires at least `github.com/cplieger/go/httpclient/v2 v2.0.0-dev.24`, so your module builds with it too. Code that only calls jellyapi changes nothing.

@@ -343,6 +343,7 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		return ctx
 	}
 	wrapped := fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
+	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
 	deadline, cut := context.DeadlineExceeded, io.ErrUnexpectedEOF
 	cases := []struct {
 		ctx                           func(*testing.T) context.Context
@@ -360,6 +361,9 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		{nil, nil, "a transport's permanent mark", via(fails(httpclient.Permanent(httpclient.AttemptTimeout(os.ErrDeadlineExceeded)))), httpclient.CauseTimeout, true, false, true},
 		{nil, nil, "a transport's permanent timeout", via(fails(httpclient.Permanent(os.ErrDeadlineExceeded))), httpclient.CauseTimeout, false, false, true},
 		{nil, nil, "a transport's marked refusal", via(fails(httpclient.AttemptTimeout(httpclient.NewStatusError(http.StatusUnauthorized, 0)))), httpclient.CauseTimeout, true, false, true},
+		{nil, nil, "a transport's mark beside a veto", via(fails(errors.Join(httpclient.AttemptTimeout(os.ErrDeadlineExceeded), veto))), httpclient.CauseTimeout, true, false, true},
+		{nil, nil, "a veto beside a transport's mark", via(fails(errors.Join(veto, httpclient.AttemptTimeout(os.ErrDeadlineExceeded)))), httpclient.CauseTimeout, true, false, true},
+		{nil, deadline, "a transport's bare deadline beside a veto", via(fails(errors.Join(context.DeadlineExceeded, veto))), httpclient.CauseTimeout, true, false, true},
 		{callerDeadline, nil, "a timeout after the caller's deadline", via(late(wrapped)), httpclient.CauseTimeout, false, false, false},
 		{passed, deadline, "a deadline passed before its timer fired", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, false, false, false},
 		{callerDeadline, cut, "a cut transfer after the caller's deadline", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
