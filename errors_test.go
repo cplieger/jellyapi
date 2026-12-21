@@ -363,7 +363,9 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		{nil, nil, "a transport's marked refusal", via(fails(httpclient.AttemptTimeout(httpclient.NewStatusError(http.StatusUnauthorized, 0)))), httpclient.CauseTimeout, true, false, true},
 		{nil, nil, "a transport's mark beside a veto", via(fails(errors.Join(httpclient.AttemptTimeout(os.ErrDeadlineExceeded), veto))), httpclient.CauseTimeout, true, false, true},
 		{nil, nil, "a veto beside a transport's mark", via(fails(errors.Join(veto, httpclient.AttemptTimeout(os.ErrDeadlineExceeded)))), httpclient.CauseTimeout, true, false, true},
-		{nil, deadline, "a transport's bare deadline beside a veto", via(fails(errors.Join(context.DeadlineExceeded, veto))), httpclient.CauseTimeout, true, false, true},
+		{nil, deadline, "a transport's bare deadline beside a veto", via(fails(errors.Join(context.DeadlineExceeded, veto))), httpclient.CauseTimeout, false, false, false},
+		{nil, deadline, "a transport's bare deadline beside another failure", via(fails(errors.Join(context.DeadlineExceeded, errors.New("no proxy available")))), httpclient.CauseTimeout, false, false, false},
+		{nil, deadline, "a transport's veto over a bare deadline", via(fails(declining{context.DeadlineExceeded})), httpclient.CauseTimeout, true, false, true},
 		{callerDeadline, nil, "a timeout after the caller's deadline", via(late(wrapped)), httpclient.CauseTimeout, false, false, false},
 		{passed, deadline, "a deadline passed before its timer fired", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, false, false, false},
 		{callerDeadline, cut, "a cut transfer after the caller's deadline", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
@@ -409,6 +411,14 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		})
 	}
 }
+
+// declining is a transport's own error that declines a retry of the failure
+// it wraps.
+type declining struct{ error }
+
+func (declining) IsTransient() bool { return false }
+
+func (d declining) Unwrap() error { return d.error }
 
 // pastDeadline is a context whose deadline has passed while its timer has not
 // fired yet.
@@ -468,6 +478,7 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 		{name: "a read that fails once", steps: []bodyStep{{data: "{"}, {err: os.ErrDeadlineExceeded}}, cause: httpclient.CauseTimeout, transient: true},
 		{name: "a cut body", steps: cut, cause: httpclient.CauseReset, transient: true},
 		{name: "a cut body past a deadline whose timer has not fired", steps: cut, passed: true, cause: httpclient.CauseReset},
+		{name: "a read failing with a mark beside a veto", steps: []bodyStep{{data: "{"}, {err: errors.Join(httpclient.AttemptTimeout(os.ErrDeadlineExceeded), &ConfigError{Input: "body", Rule: "declines a retry"})}}, cause: httpclient.CauseTimeout, attempt: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

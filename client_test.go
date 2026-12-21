@@ -837,8 +837,17 @@ func TestAVetoBesideAnAttemptMarkEndsTheRetries(t *testing.T) {
 				t.Errorf("the proxy function ran %d times, want 1", asked)
 			}
 			te, ok := errors.AsType[*TransportError](err)
-			if !ok || te.IsTransient() || httpclient.IsTransient(err) || !httpclient.IsAttemptTimeout(err) || !httpclient.IsPermanent(err) {
-				t.Errorf("err = %v, want a permanent *TransportError that keeps the attempt mark and is not transient", err)
+			if !ok {
+				t.Fatalf("err = %v, want a *TransportError", err)
+			}
+			if te.IsTransient() || httpclient.IsTransient(err) {
+				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want false", te.IsTransient(), httpclient.IsTransient(err))
+			}
+			if !httpclient.IsAttemptTimeout(err) {
+				t.Error("IsAttemptTimeout = false, want the proxy function's mark kept")
+			}
+			if !httpclient.IsPermanent(err) {
+				t.Error("IsPermanent = false, want Permanent over the mark that lost")
 			}
 		})
 	}
