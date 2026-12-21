@@ -434,7 +434,7 @@ func (cr *countingReader) Read(p []byte) (int, error) {
 	}
 	n, err := cr.r.Read(p)
 	cr.n += int64(n)
-	if err != nil && !errors.Is(err, io.EOF) {
+	if err != nil && err != io.EOF { //nolint:errorlint // io.Reader returns io.EOF itself; anything else is a failed read
 		cr.err = err
 	}
 	return n, err
