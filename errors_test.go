@@ -514,11 +514,10 @@ func TestTransportErrorReadsTheFailureOnce(t *testing.T) {
 }
 
 // matchesDeadline matches context.DeadlineExceeded by its Is method without
-// being that value, as net/http's own timeout error does.
+// being that value.
 type matchesDeadline struct{}
 
 func (matchesDeadline) Error() string        { return "timed out" }
-func (matchesDeadline) Timeout() bool        { return true }
 func (matchesDeadline) Is(target error) bool { return target == context.DeadlineExceeded }
 
 // changingFailure leads back to itself the first time it is unwrapped and to
