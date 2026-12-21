@@ -82,8 +82,9 @@ func (e *StatusError) IsTransient() bool {
 
 // TransportError is a request that got no complete answer: the connection
 // failed, the transfer was cut short or the context ended. It renders the
-// method, the route, the [httpclient.Cause] and the context error or
-// io.ErrUnexpectedEOF that ended the request, never the server's address.
+// method, the route, the [httpclient.Cause] and the first of the context
+// errors and io.ErrUnexpectedEOF the failure matched, never the server's
+// address.
 type TransportError struct {
 	chain  error
 	Method string

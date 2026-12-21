@@ -565,6 +565,9 @@ func (b *stallBody) Read(p []byte) (int, error) {
 	}
 	select {
 	case <-b.ctx.Done():
+		// A read returns after the timer that ended it, never at its
+		// instant: net/http names its own Client.Timeout only then.
+		time.Sleep(time.Nanosecond)
 		return 0, b.ctx.Err()
 	case <-time.After(time.Hour):
 		return 0, errNoDeadline
@@ -629,7 +632,7 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 				if body.reads != 2 {
 					t.Errorf("the body was read %d times, want 2: the first answers, the second fails", body.reads)
 				}
-				if took := time.Since(start); took != tc.took {
+				if took := time.Since(start).Truncate(time.Millisecond); took != tc.took {
 					t.Errorf("the call took %v, want %v", took, tc.took)
 				}
 				if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
