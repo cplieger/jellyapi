@@ -2,6 +2,10 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## jellyapi requires httpclient v2.0.0-dev.24
+
+- jellyapi now requires `github.com/cplieger/go/httpclient/v2 v2.0.0-dev.24`, so your module builds with it too. Code that only calls jellyapi changes nothing, and its errors keep their types and their `errors.Is` matches. If your code calls httpclient itself, follow the section "Each failed attempt is read once, and every answer comes from that read" of httpclient's [migrating notes](https://github.com/cplieger/go/blob/dev/httpclient/docs/migrating.md#each-failed-attempt-is-read-once-and-every-answer-comes-from-that-read). It asks for `errors.As` in place of a type assertion on a `LogSafeError` result or a `GetBytes` status error, and for `errors.Is` in place of `==` on a reduced error. Under `WithAttemptTimeout`, return the deadline itself.
+
 ## httpclient's sentinels replace ErrUnauthorized, ErrForbidden and ErrServerFailed
 
 A `*StatusError` now matches the class sentinels of `github.com/cplieger/go/httpclient/v2` through `errors.Is`, as httpclient's own error does, and the three jellyapi sentinels that named the same classes are gone. `ErrNotFound` and `ErrRejected` stay.
