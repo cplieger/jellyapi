@@ -433,9 +433,6 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 	}
 }
 
-// TestTransportErrorAnswersAsTheFailure holds the rule newTransportError
-// follows: a TransportError answers every question httpclient and errors.Is
-// ask as the failure does, except that an ended call is final and unmarked.
 func TestTransportErrorAnswersAsTheFailure(t *testing.T) {
 	mark := httpclient.AttemptTimeout(context.DeadlineExceeded)
 	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
@@ -458,6 +455,8 @@ func TestTransportErrorAnswersAsTheFailure(t *testing.T) {
 		{httpclient.Permanent(mark), "a permanent mark"},
 		{declining{mark}, "a veto over a mark"},
 		{fmt.Errorf("hop: %w", os.ErrDeadlineExceeded), "a wrapped timeout"},
+		{wrapDeep(io.ErrUnexpectedEOF, 40), "a cut transfer under more wrappers than httpclient's view keeps"},
+		{wrapDeep(io.ErrUnexpectedEOF, 4096), "a cut transfer under more wrappers than a walk reads"},
 	}
 	for _, tc := range cases {
 		for _, live := range []bool{true, false} {
@@ -473,9 +472,20 @@ func TestTransportErrorAnswersAsTheFailure(t *testing.T) {
 				if got, want := httpclient.IsPermanent(te), httpclient.IsPermanent(tc.err); got != want {
 					t.Errorf("IsPermanent = %v, want %v", got, want)
 				}
-				for _, s := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
-					if got, want := errors.Is(te, s), errors.Is(tc.err, s); got != want {
+				if te.Cause != httpclient.CauseOf(tc.err) {
+					t.Errorf("Cause = %v, want %v", te.Cause, httpclient.CauseOf(tc.err))
+				}
+				view := httpclient.LogSafeError(tc.err)
+				chain := errors.Unwrap(te)
+				if marked := live && httpclient.IsAttemptTimeout(tc.err) || httpclient.IsPermanent(tc.err); (chain != nil) != marked || chain != nil && !errors.Is(chain, errTransportFailure) {
+					t.Errorf("Unwrap() = %v, want the kept marks over errTransportFailure, nil for none", chain)
+				}
+				for _, s := range transportEnds {
+					if got, want := errors.Is(te, s), errors.Is(view, s); got != want {
 						t.Errorf("errors.Is(te, %v) = %v, want %v", s, got, want)
+					}
+					if errors.Is(chain, s) {
+						t.Errorf("Unwrap() = %v carries %v", chain, s)
 					}
 				}
 			})
@@ -483,27 +493,23 @@ func TestTransportErrorAnswersAsTheFailure(t *testing.T) {
 	}
 }
 
-// A failure httpclient cannot read to its end is read once, within its
-// bound, and is final.
-func TestTransportErrorReadsAnEndlessFailureOnce(t *testing.T) {
-	loop := &cyclic{}
-	loop.next = loop
-	for name, err := range map[string]error{
-		"an Unwrap that leads back to itself":                  loop,
-		"a cut transfer under more wrappers than a walk reads": wrapDeep(io.ErrUnexpectedEOF, 4096),
-	} {
-		t.Run(name, func(t *testing.T) {
-			done := make(chan *TransportError, 1)
-			go func() { done <- newTransportError(http.MethodGet, "/System/Info", err, true) }()
-			select {
-			case te := <-done:
-				if te.IsTransient() || httpclient.IsTransient(te) {
-					t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want false", te.IsTransient(), httpclient.IsTransient(te))
-				}
-			case <-time.After(10 * time.Second):
-				t.Fatal("newTransportError did not return")
-			}
-		})
+func TestTransportErrorReadsTheFailureOnce(t *testing.T) {
+	failure := &changingFailure{}
+	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := &stallBody{ctx: req.Context(), steps: []bodyStep{{data: "{"}, {err: failure}}}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: body, Request: req}, nil
+	})
+	_, err := newTestClient(t, "http://jellyfin", WithHTTPClient(&http.Client{Transport: rt})).Identity(t.Context())
+	te, ok := errors.AsType[*TransportError](err)
+	if !ok {
+		t.Fatalf("err = %v, want a *TransportError", err)
+	}
+	if failure.reads != 1 {
+		t.Errorf("the failure was unwrapped %d times, want 1", failure.reads)
+	}
+	if te.IsTransient() || httpclient.IsTransient(err) || errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("IsTransient() %v, httpclient.IsTransient %v, errors.Is(err, io.ErrUnexpectedEOF) %v, want false: its one read found a cycle",
+			te.IsTransient(), httpclient.IsTransient(err), errors.Is(err, io.ErrUnexpectedEOF))
 	}
 }
 
@@ -515,10 +521,19 @@ func (matchesDeadline) Error() string        { return "timed out" }
 func (matchesDeadline) Timeout() bool        { return true }
 func (matchesDeadline) Is(target error) bool { return target == context.DeadlineExceeded }
 
-type cyclic struct{ next error }
+// changingFailure leads back to itself the first time it is unwrapped and to
+// a cut transfer after that, as an app's error with state can.
+type changingFailure struct{ reads int }
 
-func (*cyclic) Error() string   { return "cyclic" }
-func (c *cyclic) Unwrap() error { return c.next }
+func (*changingFailure) Error() string { return "changing failure" }
+
+func (f *changingFailure) Unwrap() error {
+	f.reads++
+	if f.reads == 1 {
+		return f
+	}
+	return io.ErrUnexpectedEOF
+}
 
 func wrapDeep(err error, n int) error {
 	for range n {
@@ -565,8 +580,9 @@ func (b *stallBody) Read(p []byte) (int, error) {
 	}
 	select {
 	case <-b.ctx.Done():
-		// A read returns after the timer that ended it, never at its
-		// instant: net/http names its own Client.Timeout only then.
+		// net/http names its own Client.Timeout on a body read only when the
+		// read returns after the deadline (time.Now().After), as a real read
+		// does; synctest would wake this one at the deadline's instant.
 		time.Sleep(time.Nanosecond)
 		return 0, b.ctx.Err()
 	case <-time.After(time.Hour):
@@ -581,6 +597,7 @@ func (*stallBody) Close() error { return nil }
 func TestTransportErrorOnTheBody(t *testing.T) {
 	open := []bodyStep{{data: "{"}}
 	cut := []bodyStep{{data: "{"}, {err: io.ErrUnexpectedEOF}}
+	const stalled = 50*time.Millisecond + time.Nanosecond // the deadline, then stallBody's nanosecond
 	cases := []struct {
 		name                                  string
 		steps                                 []bodyStep
@@ -590,10 +607,10 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 		cause                                 httpclient.Cause
 		attempt, transient, deadline          bool
 	}{
-		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: 50 * time.Millisecond, cause: httpclient.CauseTimeout, transient: true, deadline: true},
+		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, transient: true, deadline: true},
 		{name: "a read ending with io.EOF joined to a failure", steps: []bodyStep{{data: "{"}, {data: "}", err: errors.Join(io.EOF, errors.New("read failed"))}}, cause: httpclient.CauseUnknown},
-		{name: "the caller's deadline", steps: open, callerDeadline: 50 * time.Millisecond, took: 50 * time.Millisecond, cause: httpclient.CauseTimeout, deadline: true},
-		{name: "the WithTimeout budget", steps: open, budget: 50 * time.Millisecond, took: 50 * time.Millisecond, cause: httpclient.CauseTimeout, deadline: true},
+		{name: "the caller's deadline", steps: open, callerDeadline: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, deadline: true},
+		{name: "the WithTimeout budget", steps: open, budget: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, deadline: true},
 		{name: "a read that fails once", steps: []bodyStep{{data: "{"}, {err: os.ErrDeadlineExceeded}}, cause: httpclient.CauseTimeout, transient: true},
 		{name: "a cut body", steps: cut, cause: httpclient.CauseReset, transient: true},
 		{name: "a cut body past a deadline whose timer has not fired", steps: cut, passed: true, cause: httpclient.CauseReset},
@@ -632,7 +649,7 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 				if body.reads != 2 {
 					t.Errorf("the body was read %d times, want 2: the first answers, the second fails", body.reads)
 				}
-				if took := time.Since(start).Truncate(time.Millisecond); took != tc.took {
+				if took := time.Since(start); took != tc.took {
 					t.Errorf("the call took %v, want %v", took, tc.took)
 				}
 				if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
@@ -640,6 +657,9 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 				}
 				if got := httpclient.IsAttemptTimeout(err); got != tc.attempt {
 					t.Errorf("IsAttemptTimeout = %v, want %v", got, tc.attempt)
+				}
+				if httpclient.IsPermanent(err) {
+					t.Error("IsPermanent = true, want false: no read marked its failure permanent")
 				}
 				if got := errors.Is(err, context.DeadlineExceeded); got != tc.deadline {
 					t.Errorf("errors.Is(err, context.DeadlineExceeded) = %v, want %v", got, tc.deadline)

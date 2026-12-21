@@ -8,10 +8,11 @@ This page lists, newest first, what each release of jellyapi asks you to change.
 - A bare `context.DeadlineExceeded`, or an error that only wraps it, returned by your `WithHTTPClient` transport or your `WithProxy` function while the call's context is live is now final, as httpclient reads it. It used to be transient with an `AttemptTimeout` mark. Mark a bound you set yourself with `httpclient.AttemptTimeout`.
 - `httpclient.IsAttemptTimeout(err)` is true only when the failure carried the mark. An `http.Client.Timeout` of your own client is transient and matches `context.DeadlineExceeded`, with no mark.
 - `httpclient.IsPermanent(err)` is true only when the failure carried the `Permanent` mark. A mark beside an error that declines a retry is final, not `Permanent`.
-- `errors.Is` matches each of `context.Canceled`, `context.DeadlineExceeded` and `io.ErrUnexpectedEOF` that the failure matched, where it matched only the first. The message still names the first.
+- `errors.Is` matches each of `context.Canceled`, `context.DeadlineExceeded` and `io.ErrUnexpectedEOF` that the failure matched, as httpclient's log-safe view of it keeps them, where it matched only the first. The message still names the first.
+- Read the cause from `TransportError.Cause`. `httpclient.CauseOf` on the returned error reads only its marks and those matches, so it can differ: a failure joining `context.Canceled` and `io.ErrUnexpectedEOF` now reports `CauseReset` there, where it reported `CauseUnknown`.
 - `Unwrap` returns httpclient's marks over a fixed error, or nil, and never one of those three values. Match them with `errors.Is` on the error itself.
 - A failure that httpclient cannot read to its end, such as an `Unwrap` that leads back to itself, is read once and is final.
-- A body read that returns `io.EOF` joined with another error is a failed read, a `*TransportError`, where it used to end the body. A reader ends its body by returning `io.EOF` itself.
+- A body read that returns any error but `io.EOF` itself is a failed read, a `*TransportError`, where an error wrapping, joining or matching `io.EOF` through `Is` used to end the body. A reader ends its body by returning `io.EOF` itself.
 
 ## jellyapi requires httpclient v2.0.0-dev.24
 
