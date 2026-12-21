@@ -344,6 +344,22 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 	}
 	wrapped := fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
 	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
+	other := errors.New("no proxy available")
+	inner := &http.Client{Timeout: 20 * time.Millisecond}
+	timedOut := func(join func(timeout error) error) roundTripFunc {
+		return func(req *http.Request) (*http.Response, error) {
+			r, err := http.NewRequestWithContext(req.Context(), http.MethodGet, srv.URL, http.NoBody)
+			if err != nil {
+				return nil, err
+			}
+			resp, err := inner.Do(r)
+			if err == nil {
+				resp.Body.Close()
+				return nil, errors.New("the inner call answered")
+			}
+			return nil, join(err)
+		}
+	}
 	deadline, cut := context.DeadlineExceeded, io.ErrUnexpectedEOF
 	cases := []struct {
 		ctx                           func(*testing.T) context.Context
@@ -353,19 +369,21 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		cause                         httpclient.Cause
 		attempt, transient, permanent bool
 	}{
-		{nil, deadline, "the client's own timeout", []Option{WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})}, httpclient.CauseTimeout, true, true, false},
+		{nil, deadline, "the client's own timeout", []Option{WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})}, httpclient.CauseTimeout, false, true, false},
+		{nil, deadline, "an inner client's timeout beside another failure", via(timedOut(func(e error) error { return errors.Join(e, other) })), httpclient.CauseTimeout, false, true, false},
+		{nil, deadline, "another failure beside an inner client's timeout", via(timedOut(func(e error) error { return errors.Join(other, e) })), httpclient.CauseTimeout, false, true, false},
 		{callerDeadline, deadline, "the caller's deadline", []Option{WithMaxAttempts(1)}, httpclient.CauseTimeout, false, false, false},
 		{nil, nil, "a timeout a transport wraps", via(fails(wrapped)), httpclient.CauseTimeout, false, true, false},
-		{nil, deadline, "a transport's bare deadline", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, true, true, false},
+		{nil, deadline, "a transport's bare deadline", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, false, false, false},
 		{nil, nil, "a transport's own mark", via(fails(httpclient.AttemptTimeout(os.ErrDeadlineExceeded))), httpclient.CauseTimeout, true, true, false},
 		{nil, nil, "a transport's permanent mark", via(fails(httpclient.Permanent(httpclient.AttemptTimeout(os.ErrDeadlineExceeded)))), httpclient.CauseTimeout, true, false, true},
 		{nil, nil, "a transport's permanent timeout", via(fails(httpclient.Permanent(os.ErrDeadlineExceeded))), httpclient.CauseTimeout, false, false, true},
-		{nil, nil, "a transport's marked refusal", via(fails(httpclient.AttemptTimeout(httpclient.NewStatusError(http.StatusUnauthorized, 0)))), httpclient.CauseTimeout, true, false, true},
-		{nil, nil, "a transport's mark beside a veto", via(fails(errors.Join(httpclient.AttemptTimeout(os.ErrDeadlineExceeded), veto))), httpclient.CauseTimeout, true, false, true},
-		{nil, nil, "a veto beside a transport's mark", via(fails(errors.Join(veto, httpclient.AttemptTimeout(os.ErrDeadlineExceeded)))), httpclient.CauseTimeout, true, false, true},
+		{nil, nil, "a transport's marked refusal", via(fails(httpclient.AttemptTimeout(httpclient.NewStatusError(http.StatusUnauthorized, 0)))), httpclient.CauseTimeout, true, false, false},
+		{nil, nil, "a transport's mark beside a veto", via(fails(errors.Join(httpclient.AttemptTimeout(os.ErrDeadlineExceeded), veto))), httpclient.CauseTimeout, true, false, false},
+		{nil, nil, "a veto beside a transport's mark", via(fails(errors.Join(veto, httpclient.AttemptTimeout(os.ErrDeadlineExceeded)))), httpclient.CauseTimeout, true, false, false},
 		{nil, deadline, "a transport's bare deadline beside a veto", via(fails(errors.Join(context.DeadlineExceeded, veto))), httpclient.CauseTimeout, false, false, false},
 		{nil, deadline, "a transport's bare deadline beside another failure", via(fails(errors.Join(context.DeadlineExceeded, errors.New("no proxy available")))), httpclient.CauseTimeout, false, false, false},
-		{nil, deadline, "a transport's veto over a bare deadline", via(fails(declining{context.DeadlineExceeded})), httpclient.CauseTimeout, true, false, true},
+		{nil, deadline, "a transport's veto over a bare deadline", via(fails(declining{context.DeadlineExceeded})), httpclient.CauseTimeout, false, false, false},
 		{callerDeadline, nil, "a timeout after the caller's deadline", via(late(wrapped)), httpclient.CauseTimeout, false, false, false},
 		{passed, deadline, "a deadline passed before its timer fired", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, false, false, false},
 		{callerDeadline, cut, "a cut transfer after the caller's deadline", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
@@ -381,8 +399,11 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 			}
 			_, err := newTestClient(t, srv.URL, tc.opts...).Identity(ctx)
 			te, ok := errors.AsType[*TransportError](err)
-			if !ok || te.Cause != tc.cause {
-				t.Fatalf("err = %v, want a *TransportError with cause %v", err, tc.cause)
+			if !ok {
+				t.Fatalf("err = %v, want a *TransportError", err)
+			}
+			if te.Cause != tc.cause {
+				t.Errorf("Cause = %v, want %v", te.Cause, tc.cause)
 			}
 			if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
 				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v", te.IsTransient(), httpclient.IsTransient(err), tc.transient)
@@ -410,6 +431,100 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestTransportErrorAnswersAsTheFailure holds the rule newTransportError
+// follows: a TransportError answers every question httpclient and errors.Is
+// ask as the failure does, except that an ended call is final and unmarked.
+func TestTransportErrorAnswersAsTheFailure(t *testing.T) {
+	mark := httpclient.AttemptTimeout(context.DeadlineExceeded)
+	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
+	cases := []struct {
+		err  error
+		name string
+	}{
+		{context.DeadlineExceeded, "a bare deadline"},
+		{matchesDeadline{}, "a deadline matched by Is"},
+		{errors.Join(matchesDeadline{}, io.ErrUnexpectedEOF), "a deadline matched by Is beside a cut transfer"},
+		{errors.Join(io.ErrUnexpectedEOF, matchesDeadline{}), "a cut transfer beside a deadline matched by Is"},
+		{httpclient.MarkTransient(context.DeadlineExceeded), "a deadline marked transient"},
+		{errors.Join(mark, io.ErrUnexpectedEOF), "a marked deadline beside a cut transfer"},
+		{errors.Join(mark, context.Canceled), "a marked deadline beside a cancellation"},
+		{httpclient.AttemptTimeout(context.Canceled), "a marked cancellation"},
+		{errors.Join(mark, veto), "a mark beside a veto"},
+		{errors.Join(veto, mark), "a veto beside a mark"},
+		{errors.Join(mark, httpclient.NewStatusError(http.StatusTooManyRequests, time.Second)), "a mark beside a 429"},
+		{httpclient.AttemptTimeout(httpclient.NewStatusError(http.StatusUnauthorized, 0)), "a marked refusal"},
+		{httpclient.Permanent(mark), "a permanent mark"},
+		{declining{mark}, "a veto over a mark"},
+		{fmt.Errorf("hop: %w", os.ErrDeadlineExceeded), "a wrapped timeout"},
+	}
+	for _, tc := range cases {
+		for _, live := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, live %v", tc.name, live), func(t *testing.T) {
+				te := newTransportError(http.MethodGet, "/System/Info", tc.err, live)
+				want := live && httpclient.IsTransient(tc.err)
+				if te.IsTransient() != want || httpclient.IsTransient(te) != want {
+					t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v", te.IsTransient(), httpclient.IsTransient(te), want)
+				}
+				if got, want := httpclient.IsAttemptTimeout(te), live && httpclient.IsAttemptTimeout(tc.err); got != want {
+					t.Errorf("IsAttemptTimeout = %v, want %v", got, want)
+				}
+				if got, want := httpclient.IsPermanent(te), httpclient.IsPermanent(tc.err); got != want {
+					t.Errorf("IsPermanent = %v, want %v", got, want)
+				}
+				for _, s := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
+					if got, want := errors.Is(te, s), errors.Is(tc.err, s); got != want {
+						t.Errorf("errors.Is(te, %v) = %v, want %v", s, got, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+// A failure httpclient cannot read to its end is read once, within its
+// bound, and is final.
+func TestTransportErrorReadsAnEndlessFailureOnce(t *testing.T) {
+	loop := &cyclic{}
+	loop.next = loop
+	for name, err := range map[string]error{
+		"an Unwrap that leads back to itself":                  loop,
+		"a cut transfer under more wrappers than a walk reads": wrapDeep(io.ErrUnexpectedEOF, 4096),
+	} {
+		t.Run(name, func(t *testing.T) {
+			done := make(chan *TransportError, 1)
+			go func() { done <- newTransportError(http.MethodGet, "/System/Info", err, true) }()
+			select {
+			case te := <-done:
+				if te.IsTransient() || httpclient.IsTransient(te) {
+					t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want false", te.IsTransient(), httpclient.IsTransient(te))
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("newTransportError did not return")
+			}
+		})
+	}
+}
+
+// matchesDeadline matches context.DeadlineExceeded by its Is method without
+// being that value, as net/http's own timeout error does.
+type matchesDeadline struct{}
+
+func (matchesDeadline) Error() string        { return "timed out" }
+func (matchesDeadline) Timeout() bool        { return true }
+func (matchesDeadline) Is(target error) bool { return target == context.DeadlineExceeded }
+
+type cyclic struct{ next error }
+
+func (*cyclic) Error() string   { return "cyclic" }
+func (c *cyclic) Unwrap() error { return c.next }
+
+func wrapDeep(err error, n int) error {
+	for range n {
+		err = fmt.Errorf("hop: %w", err)
+	}
+	return err
 }
 
 // declining is a transport's own error that declines a retry of the failure
@@ -472,7 +587,8 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 		cause                                 httpclient.Cause
 		attempt, transient, deadline          bool
 	}{
-		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: 50 * time.Millisecond, cause: httpclient.CauseTimeout, attempt: true, transient: true, deadline: true},
+		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: 50 * time.Millisecond, cause: httpclient.CauseTimeout, transient: true, deadline: true},
+		{name: "a read ending with io.EOF joined to a failure", steps: []bodyStep{{data: "{"}, {data: "}", err: errors.Join(io.EOF, errors.New("read failed"))}}, cause: httpclient.CauseUnknown},
 		{name: "the caller's deadline", steps: open, callerDeadline: 50 * time.Millisecond, took: 50 * time.Millisecond, cause: httpclient.CauseTimeout, deadline: true},
 		{name: "the WithTimeout budget", steps: open, budget: 50 * time.Millisecond, took: 50 * time.Millisecond, cause: httpclient.CauseTimeout, deadline: true},
 		{name: "a read that fails once", steps: []bodyStep{{data: "{"}, {err: os.ErrDeadlineExceeded}}, cause: httpclient.CauseTimeout, transient: true},
@@ -501,8 +617,11 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 				start := time.Now()
 				_, err := c.Identity(ctx)
 				te, ok := errors.AsType[*TransportError](err)
-				if !ok || te.Cause != tc.cause {
-					t.Fatalf("err = %v, want a *TransportError with cause %v", err, tc.cause)
+				if !ok {
+					t.Fatalf("err = %v, want a *TransportError", err)
+				}
+				if te.Cause != tc.cause {
+					t.Errorf("Cause = %v, want %v", te.Cause, tc.cause)
 				}
 				if body == nil {
 					t.Fatal("the transport was never called")

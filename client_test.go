@@ -819,18 +819,23 @@ func TestNoProxyIgnoresTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestAVetoBesideAnAttemptMarkEndsTheRetries(t *testing.T) {
+func TestAProxyFunctionsFinalFailureEndsTheRetries(t *testing.T) {
 	mark := httpclient.AttemptTimeout(os.ErrDeadlineExceeded)
 	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
-	for name, refusal := range map[string]error{
-		"mark first": errors.Join(mark, veto),
-		"veto first": errors.Join(veto, mark),
+	for _, tc := range []struct {
+		refusal          error
+		name             string
+		marked, deadline bool
+	}{
+		{errors.Join(mark, veto), "a mark beside a veto", true, false},
+		{errors.Join(veto, mark), "a veto beside a mark", true, false},
+		{context.DeadlineExceeded, "a bare deadline", false, true},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			asked := 0
 			proxy := func(*http.Request) (*url.URL, error) {
 				asked++
-				return nil, refusal
+				return nil, tc.refusal
 			}
 			_, err := newTestClient(t, statusServer(t, http.StatusOK), WithProxy(proxy), WithMaxAttempts(2)).Identity(t.Context())
 			if asked != 1 {
@@ -843,13 +848,45 @@ func TestAVetoBesideAnAttemptMarkEndsTheRetries(t *testing.T) {
 			if te.IsTransient() || httpclient.IsTransient(err) {
 				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want false", te.IsTransient(), httpclient.IsTransient(err))
 			}
-			if !httpclient.IsAttemptTimeout(err) {
-				t.Error("IsAttemptTimeout = false, want the proxy function's mark kept")
+			if got := httpclient.IsAttemptTimeout(err); got != tc.marked {
+				t.Errorf("IsAttemptTimeout = %v, want %v: only the function's own mark is kept", got, tc.marked)
 			}
-			if !httpclient.IsPermanent(err) {
-				t.Error("IsPermanent = false, want Permanent over the mark that lost")
+			if httpclient.IsPermanent(err) {
+				t.Error("IsPermanent = true, want false: the function marked nothing permanent")
+			}
+			if got := errors.Is(err, context.DeadlineExceeded); got != tc.deadline {
+				t.Errorf("errors.Is(err, context.DeadlineExceeded) = %v, want %v", got, tc.deadline)
 			}
 		})
+	}
+}
+
+// A dial that runs out of time under the built-in retry stack is transient
+// exactly when the loop dialed again, whichever way httpclient reads it.
+func TestADialTimeoutReadsAsTheRetryLoopReadsIt(t *testing.T) {
+	o := options{attempts: 2, baseDelay: time.Millisecond}
+	base, err := newBaseTransport(&o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dials := 0
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		dials++
+		expired, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+		defer cancel()
+		return (&net.Dialer{}).DialContext(expired, network, addr)
+	}
+	_, err = newTestClient(t, statusServer(t, http.StatusOK), WithHTTPClient(withRetries(&o, base))).Identity(t.Context())
+	te, ok := errors.AsType[*TransportError](err)
+	if !ok {
+		t.Fatalf("err = %v, want a *TransportError", err)
+	}
+	retried := dials > 1
+	if te.IsTransient() != retried || httpclient.IsTransient(err) != retried {
+		t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v: the loop dialed %d times", te.IsTransient(), httpclient.IsTransient(err), retried, dials)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("errors.Is(err, context.DeadlineExceeded) = false for %v", err)
 	}
 }
 

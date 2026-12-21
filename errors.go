@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/cplieger/go/httpclient/v2"
@@ -84,74 +85,66 @@ func (e *StatusError) IsTransient() bool {
 // method, the route, the [httpclient.Cause] and the context error or
 // io.ErrUnexpectedEOF that ended the request, never the server's address.
 type TransportError struct {
-	ended  error
 	chain  error
 	Method string
 	// Path is the route the call sent, which never holds the API key.
 	Path      string
+	matched   []error
 	Cause     httpclient.Cause
 	transient bool
 }
 
-var errTransportFailure = errors.New("transport failure")
+var (
+	errTransportFailure = errors.New("transport failure")
+	// transportEnds are the values a *TransportError matches when its
+	// failure does, in the order Error picks the one it renders.
+	transportEnds = []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF}
+)
 
-// newTransportError keeps only the cause class, the transience and a fixed
-// sentinel of err: the rest of its chain names the dialed address. live is
-// whether the call's own context, the caller's with WithTimeout's budget, had
-// not ended when err came back.
+// newTransportError keeps only the cause class, the transience, the sentinels
+// and the marks of err: the rest of its chain names the dialed address. live
+// is whether the call's own context, the caller's with WithTimeout's budget,
+// had not ended when err came back.
 func newTransportError(method, route string, err error, live bool) *TransportError {
-	e := &TransportError{Method: method, Path: route}
-	for _, s := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
+	// One read of err within httpclient's bound: an app's transport or body
+	// reader can hand over a tree a plain walk never finishes, or one that
+	// answers a second walk differently.
+	err = httpclient.LogSafeError(err)
+	e := &TransportError{Method: method, Path: route, Cause: httpclient.CauseOf(err), transient: live && httpclient.IsTransient(err)}
+	for _, s := range transportEnds {
 		if errors.Is(err, s) {
-			e.ended = s
-			break
+			e.matched = append(e.matched, s)
 		}
 	}
-	// A lone deadline under a live call context bounded one attempt (an
-	// http.Client.Timeout), which httpclient cannot tell from the caller's. Its
-	// mark goes beside err, so a verdict err declares still wins.
-	if live && e.ended == context.DeadlineExceeded && lone(err) {
-		err = errors.Join(httpclient.AttemptTimeout(e.ended), err)
-	}
-	e.Cause = httpclient.CauseOf(err)
-	e.transient = live && httpclient.IsTransient(err)
-	e.chain = e.ended
 	if live && httpclient.IsAttemptTimeout(err) {
-		e.chain = httpclient.AttemptTimeout(cmp.Or(e.ended, errTransportFailure))
+		e.chain = httpclient.AttemptTimeout(errTransportFailure)
 	}
-	// Permanent goes over a mark that lost, as over err's own veto, so the
-	// chain read without e's own verdict carries the veto too.
-	if httpclient.IsPermanent(err) || (httpclient.IsAttemptTimeout(e.chain) && !e.transient) {
+	if httpclient.IsPermanent(err) {
 		e.chain = httpclient.Permanent(cmp.Or(e.chain, errTransportFailure))
 	}
 	return e
 }
 
-// lone reports a failure with no attempt mark and no join, whose other
-// branches a deadline in one of them does not speak for.
-func lone(err error) bool {
-	return !httpclient.IsAttemptTimeout(err) && !errors.As(err, new(interface{ Unwrap() []error }))
-}
-
 func (e *TransportError) Error() string {
 	msg := fmt.Sprintf("jellyfin %s %s: request failed: %s", e.Method, e.Path, e.Cause)
-	if e.ended != nil {
-		msg += ": " + e.ended.Error()
+	if len(e.matched) > 0 {
+		msg += ": " + e.matched[0].Error()
 	}
 	return msg
 }
 
-// Unwrap returns the first of context.Canceled, context.DeadlineExceeded and
-// io.ErrUnexpectedEOF the failure matches, else a fixed stand-in when a mark
-// follows, else nil. It carries httpclient's AttemptTimeout mark when the
-// call's context was live and the failure held one or was a lone deadline,
-// and httpclient's Permanent mark over that mark when the failure is not
-// transient, or over the chain when the failure was marked permanent.
+// Is reports whether the failure matched target, one of context.Canceled,
+// context.DeadlineExceeded and io.ErrUnexpectedEOF.
+func (e *TransportError) Is(target error) bool { return slices.Contains(e.matched, target) }
+
+// Unwrap returns the marks the failure carried, over a fixed stand-in error:
+// httpclient's AttemptTimeout mark while the call's context was live, under
+// its Permanent mark; nil when it carried neither. So httpclient reads e as e
+// reports itself.
 func (e *TransportError) Unwrap() error { return e.chain }
 
 // IsTransient reports whether a new call is worth trying: false once the
-// call's own context had ended, else [httpclient.IsTransient] of the failure,
-// with a lone deadline read as one attempt's bound.
+// call's own context had ended, else [httpclient.IsTransient] of the failure.
 func (e *TransportError) IsTransient() bool { return e.transient }
 
 // ResponseTooLargeError is an answer whose body exceeds the read cap
