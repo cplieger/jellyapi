@@ -4,7 +4,8 @@ This page lists, newest first, what each release of jellyapi asks you to change.
 
 ## jellyapi requires httpclient v2.0.0-dev.24
 
-- jellyapi now requires `github.com/cplieger/go/httpclient/v2 v2.0.0-dev.24`, so your module builds with it too. Code that only calls jellyapi changes nothing, and its errors keep their types and their `errors.Is` matches. If your code calls httpclient itself, follow the section "Each failed attempt is read once, and every answer comes from that read" of httpclient's [migrating notes](https://github.com/cplieger/go/blob/dev/httpclient/docs/migrating.md#each-failed-attempt-is-read-once-and-every-answer-comes-from-that-read). It asks for `errors.As` in place of a type assertion on a `LogSafeError` result or a `GetBytes` status error, and for `errors.Is` in place of `==` on a reduced error. Under `WithAttemptTimeout`, return the deadline itself.
+- jellyapi now requires at least `github.com/cplieger/go/httpclient/v2 v2.0.0-dev.24`, so your module builds with it too. Code that only calls jellyapi changes nothing.
+- An observer you pass to `WithObserver` receives httpclient's own records, and an error your `WithProxy` function returns is read by httpclient's rules. Treat both as code that calls httpclient itself, and follow the section "Each failed attempt is read once, and every answer comes from that read" of httpclient's [migrating notes](https://github.com/cplieger/go/blob/dev/httpclient/docs/migrating.md#each-failed-attempt-is-read-once-and-every-answer-comes-from-that-read). It asks for `errors.As` in place of a type assertion on a `LogSafeError` result or a `GetBytes` status error, and for `errors.Is` in place of `==` on a reduced error. Under `WithAttemptTimeout`, return the deadline itself.
 
 ## httpclient's sentinels replace ErrUnauthorized, ErrForbidden and ErrServerFailed
 
