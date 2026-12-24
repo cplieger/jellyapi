@@ -34,4 +34,4 @@ jobs:
       security-events: write
       contents: read
       actions: read
-    uses: cplieger/ci/.github/workflows/codeql.yaml@45f9f486fd2f8bdec2e726114e5cb3a93966d545 # v3
+    uses: cplieger/ci/.github/workflows/codeql.yaml@c84ce63344b6f88890ed142544fc3603f7837d4f # v3
