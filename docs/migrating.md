@@ -2,26 +2,6 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
-## The requests go through outbound
-
-jellyapi now needs `github.com/cplieger/go/core` and `github.com/cplieger/go/outbound` in place of `go/masked` and `go/httpclient/v2`. Its own request code, options and transport errors are gone.
-
-- `New` takes the `http.Client` that carries the requests: `jellyapi.New(address, key)` becomes `jellyapi.New(address, key, httpclient.New(30*time.Second))`, and `masked.NewSecret` comes from `core/masked`.
-- `WithProxy(fn)` and `WithCACertPEM(pem)` become settings of that client: `httpclient.New(30*time.Second, httpclient.WithProxy(fn))`, and `&http.Client{Transport: transport}` with `transport, err := httpclient.CATransport(pem)`. `WithHTTPClient(c)` is that argument.
-- `WithMaxAttempts`, `WithBaseDelay`, `WithLogger` and `WithObserver` come from `httpclient` and are passed to `New` as before. The first wait is up to a second in place of 200 ms.
-- `WithTimeout` is gone. Put the budget of a call on its context. The client's own `Timeout` bounds one try, the wait for the first byte included, which had a limit of 15 seconds of its own.
-- `WithMaxBodyBytes` is gone. The limit is 10 MiB in place of 4 MB.
-- `New` logs nothing. Ask `client.Unencrypted()` once and say it in your own log.
-- A 429 is tried again only with `httpclient.WithRateLimitRetry`.
-- A read follows a redirect below the address you gave, where every redirect was refused.
-- `*StatusError` becomes `*httpclient.StatusError`, whose `Code` you read. `ErrNotFound` is code 404, and `ErrRejected` any other 4xx but 401 and 403.
-- `*TransportError` is gone. `httpclient.CauseOf(err)` names the cause and `httpclient.IsTransient(err)` says whether another try can help.
-- `*UnusableAnswerError` and its `Reason` become `*rest.AnswerError`, whose `Field` names the place. A write answered with a 200 page is one too.
-- Any status from 200 to 299 is accepted, where a read had to answer 200 and a write 204. A write still has to be answered with nothing.
-- `*ResponseTooLargeError` becomes `*httpclient.ResponseTooLargeError`.
-- `*ConfigError` becomes `rest.ErrAddress`, `ErrKey` or `ErrArgument`, matched with `errors.Is`.
-- `ShortAnswerError` has no `Method` and `Path`; both stand in the text of the error around it.
-
 ## A TransportError answers as httpclient reads its failure
 
 - jellyapi now requires at least `github.com/cplieger/go/httpclient/v2 v2.0.0-dev.26`.

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/cplieger/go/httpclient/v2"
 )
 
 // Placeholder ids the recorded answers carry (testdata/README.md).
@@ -139,7 +141,7 @@ func TestItemsByName(t *testing.T) {
 					t.Errorf("%s carries sources the search did not ask for", it.Name)
 				}
 			}
-			want := target("/Items", "Recursive=true&ParentId="+tc.lib+"&"+tc.query+"&Fields=Path&IsMissing=false")
+			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&" + tc.query + "&Fields=Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -176,7 +178,7 @@ func TestItemsByNameNoHit(t *testing.T) {
 			if err != nil || got == nil || len(got) != 0 {
 				t.Errorf("ItemsByName = %#v, %v; want an empty non-nil slice and no error", got, err)
 			}
-			want := target("/Items", "Recursive=true&ParentId="+tc.lib+"&SearchTerm="+tc.term+"&IncludeItemTypes=Movie&Fields=Path&IsMissing=false")
+			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&SearchTerm=" + tc.term + "&IncludeItemTypes=Movie&Fields=Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -191,7 +193,7 @@ func TestItemsByNameSendsALetterOrDigit(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := replayAnswer(t, "items-by-name-no-hit")
 			_, err := newTestClient(t, r.srv.URL).ItemsByName(t.Context(), movieLib, name, KindMovie)
-			if errors.Is(err, ErrArgument) {
+			if _, ok := errors.AsType[*ConfigError](err); ok {
 				t.Errorf("err = %v, want the name sent", err)
 			}
 			if n := len(r.requests()); n != 1 {
@@ -239,7 +241,7 @@ func TestItemsShortAnswer(t *testing.T) {
 			r := replayAnswer(t, answer)
 			got, err := tc.call(newTestClient(t, r.srv.URL))
 			se, ok := errors.AsType[*ShortAnswerError](err)
-			if !ok || se.Read != 1 || se.Total != 2 || !strings.HasPrefix(err.Error(), "GET /Items: ") {
+			if !ok || se.Read != 1 || se.Total != 2 || se.Path != "/Items" {
 				t.Fatalf("err = %v, want a *ShortAnswerError reading 1 of 2", err)
 			}
 			if len(got) != 1 || got[0].ID != tc.read {
@@ -252,16 +254,16 @@ func TestItemsShortAnswer(t *testing.T) {
 func TestItemsStatuses(t *testing.T) {
 	cases := []struct {
 		answer string
-		want   int
+		want   error
 	}{
-		{"items-by-name-unknown-library", http.StatusBadRequest},
-		{"items-by-name-no-token", http.StatusUnauthorized},
+		{"items-by-name-unknown-library", ErrRejected},
+		{"items-by-name-no-token", httpclient.ErrUnauthorized},
 	}
 	for _, tc := range cases {
 		t.Run(tc.answer, func(t *testing.T) {
 			r := replayAnswer(t, tc.answer)
 			got, err := newTestClient(t, r.srv.URL).ItemsByName(t.Context(), unknownID, "Sample", KindMovie)
-			if statusOf(err) != tc.want || got != nil {
+			if !errors.Is(err, tc.want) || got != nil {
 				t.Errorf("ItemsByName = %v, %v; want %v", got, err, tc.want)
 			}
 		})
@@ -293,8 +295,8 @@ func TestItemsByNameRefusesBeforeSending(t *testing.T) {
 			// The recorded answer to a blank term: the library listed.
 			r := replayAnswer(t, "items-by-name-blank-term")
 			_, err := newTestClient(t, r.srv.URL).ItemsByName(t.Context(), tc.lib, tc.name, tc.kinds...)
-			if !errors.Is(err, ErrArgument) {
-				t.Errorf("err = %v, want ErrArgument", err)
+			if _, ok := errors.AsType[*ConfigError](err); !ok {
+				t.Errorf("err = %v, want a *ConfigError", err)
 			}
 			if n := len(r.requests()); n != 0 {
 				t.Errorf("sent %d requests, want 0", n)
@@ -340,7 +342,7 @@ func TestItemsUnder(t *testing.T) {
 					t.Errorf("%s carries sources the listing did not ask for", it.Name)
 				}
 			}
-			want := target("/Items", "Recursive=true&ParentId="+tc.parent+"&IncludeItemTypes="+tc.types+"&Fields=Path&IsMissing=false")
+			want := "/Items?Recursive=true&ParentId=" + tc.parent + "&IncludeItemTypes=" + tc.types + "&Fields=Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -351,16 +353,16 @@ func TestItemsUnder(t *testing.T) {
 func TestItemsUnderStatuses(t *testing.T) {
 	cases := []struct {
 		answer string
-		want   int
+		want   error
 	}{
-		{"items-under-unknown-parent", http.StatusBadRequest},
-		{"items-under-no-token", http.StatusUnauthorized},
+		{"items-under-unknown-parent", ErrRejected},
+		{"items-under-no-token", httpclient.ErrUnauthorized},
 	}
 	for _, tc := range cases {
 		t.Run(tc.answer, func(t *testing.T) {
 			r := replayAnswer(t, tc.answer)
 			got, err := newTestClient(t, r.srv.URL).ItemsUnder(t.Context(), unknownID, KindEpisode)
-			if statusOf(err) != tc.want || got != nil {
+			if !errors.Is(err, tc.want) || got != nil {
 				t.Errorf("ItemsUnder = %v, %v; want %v", got, err, tc.want)
 			}
 		})
@@ -382,8 +384,8 @@ func TestItemsUnderRefusesBeforeSending(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r := replayAnswer(t, "items-under-series-flat")
 			_, err := newTestClient(t, r.srv.URL).ItemsUnder(t.Context(), tc.parent, tc.kinds...)
-			if !errors.Is(err, ErrArgument) {
-				t.Errorf("err = %v, want ErrArgument", err)
+			if !isConfigError(err) {
+				t.Errorf("err = %v, want a *ConfigError", err)
 			}
 			if n := len(r.requests()); n != 0 {
 				t.Errorf("sent %d requests, want 0", n)
@@ -422,7 +424,7 @@ func TestItemsByIDStreams(t *testing.T) {
 	if !slices.Equal(src.Streams, want) {
 		t.Errorf("streams =\n%+v\nwant\n%+v", src.Streams, want)
 	}
-	wantSent := target("/Items", "Ids="+movieID+"&Fields=MediaStreams,MediaSources,Path&IsMissing=false")
+	wantSent := "/Items?Ids=" + movieID + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false"
 	if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != wantSent {
 		t.Errorf("sent %+v, want one GET %s", sent, wantSent)
 	}
@@ -485,7 +487,7 @@ func TestItemsByID(t *testing.T) {
 			if !slices.Equal(sources, tc.sources) {
 				t.Errorf("source counts = %v, want %v", sources, tc.sources)
 			}
-			want := target("/Items", "Ids="+tc.sentIDs+"&Fields=MediaStreams,MediaSources,Path&IsMissing=false")
+			want := "/Items?Ids=" + tc.sentIDs + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -522,13 +524,18 @@ func TestItemsByIDRefusesBeforeSending(t *testing.T) {
 		t.Errorf("ItemsByID() = %#v, %v; want an empty non-nil slice", got, err)
 	}
 	for _, id := range []string{"", movieID + ",x", movieID + "&Limit=1", "../System/Info"} {
-		if _, err := c.ItemsByID(t.Context(), movieID, id); !errors.Is(err, ErrArgument) {
-			t.Errorf("ItemsByID(%q) err = %v, want ErrArgument", id, err)
+		if _, err := c.ItemsByID(t.Context(), movieID, id); !isConfigError(err) {
+			t.Errorf("ItemsByID(%q) err = %v, want a *ConfigError", id, err)
 		}
 	}
 	if n := len(r.requests()); n != 0 {
 		t.Errorf("sent %d requests, want 0", n)
 	}
+}
+
+func isConfigError(err error) bool {
+	_, ok := errors.AsType[*ConfigError](err)
+	return ok
 }
 
 const (
@@ -543,38 +550,38 @@ func TestItemsAnswerShapes(t *testing.T) {
 	cases := []struct {
 		name, body string
 		byName     bool
-		reason     flaw
+		reason     Reason
 	}{
-		{"null", `null`, false, noList},
-		{"no items", `{"TotalRecordCount":0}`, false, noList},
-		{"null items", `{"Items":null,"TotalRecordCount":0}`, true, noList},
-		{"no count", `{"Items":[` + okMovie + `]}`, false, noCount},
-		{"zero rows no count", `{"Items":[]}`, true, noCount},
-		{"null count", `{"Items":[],"TotalRecordCount":null}`, true, noCount},
-		{"more rows than count", `{"Items":[` + okMovie + `],"TotalRecordCount":0}`, true, wrongCount},
-		{"count above ids asked", `{"Items":[` + okMovie + `],"TotalRecordCount":2}`, false, wrongCount},
-		{"null item", `{"Items":[null],"TotalRecordCount":1}`, true, incomplete},
-		{"no path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie"}],"TotalRecordCount":1}`, true, incomplete},
-		{"empty path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":""}],"TotalRecordCount":1}`, true, incomplete},
-		{"no path, not a folder", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","IsFolder":false}],"TotalRecordCount":1}`, true, incomplete},
-		{"empty id", `{"Items":[{"Id":"","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, incomplete},
-		{"no name", `{"Items":[{"Id":"` + movieID + `","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, incomplete},
-		{"no type", `{"Items":[{"Id":"` + movieID + `","Name":"M","Path":"/m"}],"TotalRecordCount":1}`, true, incomplete},
-		{"empty type", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"","Path":"/m"}],"TotalRecordCount":1}`, true, incomplete},
-		{"video with no sources", `{"Items":[` + bareMovie + `],"TotalRecordCount":1}`, false, incomplete},
-		{"source with no streams", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m"}]}],"TotalRecordCount":1}`, false, incomplete},
-		{"null stream", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[null]}]}],"TotalRecordCount":1}`, false, incomplete},
-		{"stream with no index", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","IsExternal":false,"IsForced":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, incomplete},
-		{"external stream with no path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":true,"IsForced":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, incomplete},
-		{"short id", `{"Items":[{"Id":"a","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, incomplete},
-		{"upper-case id", `{"Items":[{"Id":"0000000000000000000000000000010A","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, incomplete},
-		{"non-hex id", `{"Items":[{"Id":"gggggggggggggggggggggggggggggggg","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, incomplete},
-		{"source with an empty path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"","MediaStreams":[{` + okStream + `}]}]}],"TotalRecordCount":1}`, false, incomplete},
-		{"stream with no forced flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, incomplete},
-		{"stream with a null hearing-impaired flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsForced":false,"IsHearingImpaired":null}]}]}],"TotalRecordCount":1}`, false, incomplete},
-		{"search hit twice", `{"Items":[` + bareMovie + `,` + bareMovie + `],"TotalRecordCount":2}`, true, unasked},
-		{"unasked item", `{"Items":[` + okMovieB + `],"TotalRecordCount":1}`, false, unasked},
-		{"item twice", `{"Items":[` + okMovie + `,` + okMovie + `],"TotalRecordCount":2}`, false, wrongCount},
+		{"null", `null`, false, ReasonNotList},
+		{"no items", `{"TotalRecordCount":0}`, false, ReasonNotList},
+		{"null items", `{"Items":null,"TotalRecordCount":0}`, true, ReasonNotList},
+		{"no count", `{"Items":[` + okMovie + `]}`, false, ReasonNoCount},
+		{"zero rows no count", `{"Items":[]}`, true, ReasonNoCount},
+		{"null count", `{"Items":[],"TotalRecordCount":null}`, true, ReasonNoCount},
+		{"more rows than count", `{"Items":[` + okMovie + `],"TotalRecordCount":0}`, true, ReasonCountMismatch},
+		{"count above ids asked", `{"Items":[` + okMovie + `],"TotalRecordCount":2}`, false, ReasonCountMismatch},
+		{"null item", `{"Items":[null],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"no path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"empty path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":""}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"no path, not a folder", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","IsFolder":false}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"empty id", `{"Items":[{"Id":"","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"no name", `{"Items":[{"Id":"` + movieID + `","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"no type", `{"Items":[{"Id":"` + movieID + `","Name":"M","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"empty type", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"video with no sources", `{"Items":[` + bareMovie + `],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"source with no streams", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m"}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"null stream", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[null]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"stream with no index", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","IsExternal":false,"IsForced":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"external stream with no path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":true,"IsForced":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"short id", `{"Items":[{"Id":"a","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"upper-case id", `{"Items":[{"Id":"0000000000000000000000000000010A","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"non-hex id", `{"Items":[{"Id":"gggggggggggggggggggggggggggggggg","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"source with an empty path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"","MediaStreams":[{` + okStream + `}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"stream with no forced flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"stream with a null hearing-impaired flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsForced":false,"IsHearingImpaired":null}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"search hit twice", `{"Items":[` + bareMovie + `,` + bareMovie + `],"TotalRecordCount":2}`, true, ReasonUnaskedItem},
+		{"unasked item", `{"Items":[` + okMovieB + `],"TotalRecordCount":1}`, false, ReasonUnaskedItem},
+		{"item twice", `{"Items":[` + okMovie + `,` + okMovie + `],"TotalRecordCount":2}`, false, ReasonCountMismatch},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -587,7 +594,8 @@ func TestItemsAnswerShapes(t *testing.T) {
 			} else {
 				got, err = c.ItemsByID(t.Context(), movieID)
 			}
-			if !isUnusable(err, tc.reason) || got != nil {
+			ua, ok := errors.AsType[*UnusableAnswerError](err)
+			if !ok || ua.Reason != tc.reason || got != nil {
 				t.Errorf("= %+v, %v; want %v", got, err, tc.reason)
 			}
 		})
@@ -595,8 +603,9 @@ func TestItemsAnswerShapes(t *testing.T) {
 	t.Run("item twice among two asked", func(t *testing.T) {
 		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[` + okMovie + `,` + okMovie + `],"TotalRecordCount":2}`})
 		got, err := newTestClient(t, r.srv.URL).ItemsByID(t.Context(), movieID, movieTwoID)
-		if !isUnusable(err, unasked) || got != nil {
-			t.Errorf("= %+v, %v; want %v", got, err, unasked)
+		ua, ok := errors.AsType[*UnusableAnswerError](err)
+		if !ok || ua.Reason != ReasonUnaskedItem || got != nil {
+			t.Errorf("= %+v, %v; want %v", got, err, ReasonUnaskedItem)
 		}
 	})
 	t.Run("pathless folder", func(t *testing.T) {
@@ -609,15 +618,17 @@ func TestItemsAnswerShapes(t *testing.T) {
 	t.Run("listing hit twice", func(t *testing.T) {
 		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[` + bareMovie + `,` + bareMovie + `],"TotalRecordCount":2}`})
 		got, err := newTestClient(t, r.srv.URL).ItemsUnder(t.Context(), flatShowID)
-		if !isUnusable(err, unasked) || got != nil {
-			t.Errorf("= %+v, %v; want %v", got, err, unasked)
+		ua, ok := errors.AsType[*UnusableAnswerError](err)
+		if !ok || ua.Reason != ReasonUnaskedItem || got != nil {
+			t.Errorf("= %+v, %v; want %v", got, err, ReasonUnaskedItem)
 		}
 	})
 	t.Run("listing with no count", func(t *testing.T) {
 		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[]}`})
 		got, err := newTestClient(t, r.srv.URL).ItemsUnder(t.Context(), flatShowID)
-		if !isUnusable(err, noCount) || got != nil {
-			t.Errorf("= %+v, %v; want %v", got, err, noCount)
+		ua, ok := errors.AsType[*UnusableAnswerError](err)
+		if !ok || ua.Reason != ReasonNoCount || got != nil {
+			t.Errorf("= %+v, %v; want %v", got, err, ReasonNoCount)
 		}
 	})
 	t.Run("search hit without sources", func(t *testing.T) {
@@ -690,7 +701,7 @@ func TestRefreshItem(t *testing.T) {
 			}
 			want := sentRequest{
 				Method: http.MethodPost,
-				Path:   target("/Items/"+tc.id+"/Refresh", "metadataRefreshMode=Default&imageRefreshMode=None&replaceAllMetadata=false&replaceAllImages=false"),
+				Path:   "/Items/" + tc.id + "/Refresh?metadataRefreshMode=Default&imageRefreshMode=None&replaceAllMetadata=false&replaceAllImages=false",
 				Auth:   `MediaBrowser Token="test-key"`,
 			}
 			if sent := r.requests(); len(sent) != 1 || sent[0] != want {
@@ -703,17 +714,18 @@ func TestRefreshItem(t *testing.T) {
 func TestRefreshItemStatuses(t *testing.T) {
 	cases := []struct {
 		answer string
-		want   int
+		want   error
 	}{
-		{"refresh-item-unknown", http.StatusNotFound},
-		{"refresh-item-no-token", http.StatusUnauthorized},
-		{"refresh-item-non-admin", http.StatusForbidden},
+		{"refresh-item-unknown", ErrNotFound},
+		{"refresh-item-no-token", httpclient.ErrUnauthorized},
+		{"refresh-item-non-admin", httpclient.ErrForbidden},
 	}
 	for _, tc := range cases {
 		t.Run(tc.answer, func(t *testing.T) {
 			r := replayAnswer(t, tc.answer)
 			err := newTestClient(t, r.srv.URL).RefreshItem(t.Context(), unknownID)
-			if statusOf(err) != tc.want || !strings.HasPrefix(err.Error(), "POST /Items/{id}/Refresh: ") {
+			se, ok := errors.AsType[*StatusError](err)
+			if !errors.Is(err, tc.want) || !ok || se.Path != "/Items/{id}/Refresh" {
 				t.Errorf("err = %v, want %v on route /Items/{id}/Refresh", err, tc.want)
 			}
 		})
@@ -723,8 +735,8 @@ func TestRefreshItemStatuses(t *testing.T) {
 func TestRefreshItemRefusesBeforeSending(t *testing.T) {
 	r := replayAnswer(t, "refresh-item")
 	for _, id := range []string{"", "x", movieID + "/x", movieID + "?a=b"} {
-		if err := newTestClient(t, r.srv.URL).RefreshItem(t.Context(), id); !errors.Is(err, ErrArgument) {
-			t.Errorf("RefreshItem(%q) err = %v, want ErrArgument", id, err)
+		if err := newTestClient(t, r.srv.URL).RefreshItem(t.Context(), id); !isConfigError(err) {
+			t.Errorf("RefreshItem(%q) err = %v, want a *ConfigError", id, err)
 		}
 	}
 	if n := len(r.requests()); n != 0 {
@@ -740,8 +752,8 @@ func TestRefreshItemIsNotRetried(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	err := newTestClient(t, srv.URL).RefreshItem(t.Context(), movieID)
-	if statusOf(err) != http.StatusServiceUnavailable {
-		t.Errorf("err = %v, want a 503", err)
+	if !errors.Is(err, httpclient.ErrServerError) {
+		t.Errorf("err = %v, want httpclient.ErrServerError", err)
 	}
 	if got := calls.Load(); got != 1 {
 		t.Errorf("calls = %d, want 1", got)
