@@ -1,52 +1,37 @@
 # Errors and retries
 
-This page lists the errors jellyapi returns and when it retries a request, for developers writing code that handles a failed call.
+This page lists the errors jellyapi returns and when a request is tried again, for developers writing code that handles a failed call.
 
-## Error types
+The requests go through [outbound](https://pkg.go.dev/github.com/cplieger/go/outbound), so most errors are its own. `rest` and `httpclient` below are its packages. Each error of a call begins with the method and the route, such as `GET /Items`, and `httpclient.IsTransient(err)` says whether trying again can help.
 
-- A refused answer is a `*StatusError`. `errors.Is(err, target)` matches it to httpclient's class sentinels as it matches httpclient's own `*StatusError`: `httpclient.ErrUnauthorized` for a 401, `httpclient.ErrForbidden` for a 403, `httpclient.ErrRateLimited` for a 429 and `httpclient.ErrServerError` for any status of 500 or above.
-- `errors.Is` also matches a `*StatusError` to jellyapi's own `ErrNotFound` for a 404, and to `ErrRejected` for any other 4xx except 401 and 403. A 429 matches both `ErrRejected` and `httpclient.ErrRateLimited`.
-- `RefreshItem` and `ReportMediaUpdated` succeed only on Jellyfin's `204`. Any other answer is a `*StatusError`, a `200` sign-in page from a proxy included.
-- A request that got no complete answer is a `*TransportError` naming its `Cause`. A refused connection, a cut transfer and an ended context are examples. `errors.Is` still matches each of `context.Canceled`, `context.DeadlineExceeded` and `io.ErrUnexpectedEOF` that the failure matched, as httpclient's log-safe view of it keeps them: a match wrapped very deeply can be dropped. Read the cause from `Cause`.
-- jellyapi judges a `*TransportError` by the call's own context: your context, bounded by the budget `WithTimeout` sets when your context has no deadline. Once that context has ended, the error is not transient and carries no `AttemptTimeout` mark.
-- While that context is still live, a `*TransportError` answers as httpclient reads the failure. `IsTransient` reports `httpclient.IsTransient` of the failure, `httpclient.IsAttemptTimeout` reports the `AttemptTimeout` mark only when the failure carried one, and `httpclient.IsPermanent` reports the `Permanent` mark only when the failure carried one. `httpclient.IsTransient` agrees with `IsTransient` in every case.
-- An `http.Client.Timeout` you set with `WithHTTPClient` and the built-in transport's 15-second wait for response headers are transient, since net/http names them as its own timeouts.
-- httpclient reads two kinds of deadline as your context's own, so they are final until marked: the `context.DeadlineExceeded` value itself, and a network error reporting it, a dial that ran out of time among them. Mark a bound that your own transport or `WithProxy` function sets with `httpclient.AttemptTimeout`. An error that reports a timeout and matches `context.DeadlineExceeded` only through its `Is` method, as net/http's own do, can be transient. httpclient's [timeouts page](https://github.com/cplieger/go/blob/dev/httpclient/docs/timeouts.md#how-httpclient-tells-them-apart) explains how it tells them apart.
-- A 200 that no Jellyfin server writes is an `*UnusableAnswerError` naming its `Reason`. An HTML page, an empty body, a server-info answer with no id and a library with no folder list are examples.
-- An answer over the body cap is a `*ResponseTooLargeError`.
-- An item listing holding fewer items than its record count, or a name search that reached the 100-candidate limit, is a `*ShortAnswerError`. It is returned beside the items read, and an item missing from them is not known to be absent.
-- A base URL, key, id, name, kind or update refused before anything is sent is a `*ConfigError`.
-- Every error type has `IsTransient`, which reports whether trying again can help. A `*StatusError` reports the statuses httpclient's `Do` retries by default, which are those under [Retries](#retries) less 429: httpclient retries a 429 only through its rate-limit option, which honors `Retry-After`.
+## Errors
 
-## Retries
+| What happened | Error |
+| --- | --- |
+| A status that is not 2xx | `*rest.RefusedError` with a `*httpclient.StatusError` in it. `Code` is the status: 401 for a wrong key, 403 for a key without administrator rights, 404 for an unknown item, 400 for an unknown library or series |
+| A redirect that leads out of the address you gave, for a read | `*httpclient.RedirectRefusedError` |
+| No connection, or one that broke off | what `httpclient` says of it; `httpclient.CauseOf(err)` names the cause, and `errors.Is(err, rest.ErrNotSent)` says that nothing was sent |
+| An answer that no Jellyfin server writes, such as a sign-in page, a list without its count or an item without an id | `*rest.AnswerError`, with the place in `Field` |
+| An answer over 10 MiB | `*httpclient.ResponseTooLargeError` |
+| Fewer items than the server counts, or a search by name that reached 100 candidates | `*ShortAnswerError`, returned beside the items read. An item missing from them is not known to be absent |
+| An address `New` does not take | `rest.ErrAddress` |
+| A key `New` does not take | `ErrKey` |
+| An id, name, kind or update a call does not take, so nothing was sent | `ErrArgument` |
 
-The built-in transport retries a read in these cases, with backoff that honors `Retry-After`:
+Match a type with `errors.AsType` and a value with `errors.Is`. `RefreshItem` and `ReportMediaUpdated` succeed only on an empty answer, so a proxy's sign-in page with status 200 is a `*rest.AnswerError`.
 
-- 408 and 429
-- every 5xx other than 501, 505, 506, 508, 510 and 511
-- transient network errors
+## What is tried again
 
-Retries stop once the built-in transport hands a response to jellyapi. A failure while jellyapi reads that response's body is returned to you, and its `IsTransient` says whether a new call can help.
+A read is tried three times in all, after:
 
-A read makes 3 attempts by default, the first included, which `WithMaxAttempts` changes. The base delay is 200 ms, which `WithBaseDelay` changes. The first wait falls between half the base delay and all of it, and each later wait doubles, unless `Retry-After` sets it. A call whose context has no deadline stops after 30 seconds, which `WithTimeout` changes.
+- a 408 and every 5xx other than 501, 505, 506, 508, 510 and 511
+- a network error that can pass, an answer that broke off included
+- the end of your `http.Client`'s own `Timeout`, which bounds one try
 
-`ReportMediaUpdated` and `RefreshItem` are sent once by jellyapi and never retried. A client you pass with `WithHTTPClient` replaces the built-in transport, so it gets no retries from jellyapi.
+The first wait is up to a second and each later one doubles, unless `Retry-After` sets it. The options of `New` change this, such as `httpclient.WithMaxAttempts(1)`. A 429 is tried again only with `httpclient.WithRateLimitRetry`. The end of the call's context ends everything: put the budget of the whole call there.
+
+`ReportMediaUpdated` and `RefreshItem` are sent once.
 
 ## Watching requests
 
-`WithObserver` takes an `httpclient.Observer`. The built-in transport reports each try of a request to its `Attempt` func and the whole request to its `Outcome` func, up to the response headers. jellyapi's read of the body is not part of either. An attempt holds the try's number, status, transport cause, duration and the wait before the next try. A record never holds a header, a body, a URL or the address a connection failed on.
-
-To count retries, count the attempts followed by a wait:
-
-```go
-var retries atomic.Int64
-client, err := jellyapi.New(serverURL, key, jellyapi.WithObserver(httpclient.Observer{
-	Attempt: func(a httpclient.Attempt) {
-		if a.Wait > 0 {
-			retries.Add(1)
-		}
-	},
-}))
-```
-
-A client you pass with `WithHTTPClient` replaces the built-in transport, so `WithObserver` reports nothing for it.
+`httpclient.WithObserver` reports each try of a call and its end, with the status of a refusal, the cause, the duration and the wait before the next try. It ends when the answer has been read: that the answer is of no use, such as a sign-in page, stands only in the error of the call. A record never holds a header, a body or an address.
