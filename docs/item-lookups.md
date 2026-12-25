@@ -7,7 +7,7 @@ This page shows how to find the Jellyfin item for a file and wait for the server
 This example finds the movie file `Film (2020) - 1080p.mkv` in a library, asks the server to re-read it after a new subtitle file was written beside it, and waits until the server lists that subtitle.
 
 ```go
-client, err := jellyapi.New("http://jellyfin:8096", masked.NewSecret(apiKey), httpclient.New(30*time.Second))
+client, err := jellyapi.New("http://jellyfin:8096", masked.NewSecret(apiKey))
 if err != nil {
 	return err
 }
@@ -90,7 +90,7 @@ Jellyfin can hold a virtual item with no file, such as a missing episode a metad
 
 ## Reading items by id
 
-`ItemsByID` reads items with their media sources and streams, sidecar subtitle files included. It reads an item of any type by its Jellyfin id, so a library folder's id answers an item whose `Kind` is `CollectionFolder`. An id must be 32 lower-case hex digits, or the call returns `ErrArgument` and sends nothing.
+`ItemsByID` reads items with their media sources and streams, sidecar subtitle files included. It reads an item of any type by its Jellyfin id, so a library folder's id answers an item whose `Kind` is `CollectionFolder`. An id must be 32 lower-case hex digits, or the call is a `*ConfigError` before sending.
 
 A movie whose folder holds alternate versions, such as `Film - 1080p.mkv` and `Film - 720p.mkv`, is one item with one media source per file. An alternate version's id, a `MediaSource.ID` other than its item's, is missing from a complete answer, because Jellyfin lists it only under its primary item. Read the item by `Item.ID` instead.
 
@@ -104,9 +104,9 @@ Each of `ItemsByName`, `ItemsUnder` and `ItemsByID` compares the items it got wi
 
 ## Size limits
 
-An answer is read to at most 10 MiB. A larger one is a `*httpclient.ResponseTooLargeError`. 10 MiB holds about 12,000 items from `ItemsUnder`, so list a series rather than a large library. It holds about 650 video items with their streams from `ItemsByID`.
+An answer is decoded from at most 4 MB, which `WithMaxBodyBytes` changes. A larger answer is a `*ResponseTooLargeError`. 4 MB holds about 5,000 items from `ItemsUnder`, so list a series rather than a large library. It holds about 250 video items with their streams from `ItemsByID`.
 
-`ItemsByID` sends its ids in the request line and does not split a long list. Past about 200 ids, the line passes the 8 KB limit of Jellyfin's web server. A 300-id request got no answer in the test recordings. Such a call ends at its deadline, not with a 400. Send at most about 200 ids per call.
+`ItemsByID` sends its ids in the request line and does not split a long list. Past about 200 ids, the line passes the 8 KB limit of Jellyfin's web server. A 300-id request got no answer in the test recordings. Such a call ends at its deadline with a `*TransportError`, not `ErrRejected`. Send at most about 200 ids per call.
 
 ## Asking the server to re-read files
 
@@ -114,4 +114,4 @@ An answer is read to at most 10 MiB. A larger one is a `*httpclient.ResponseTooL
 
 `ReportMediaUpdated` tells the server which paths changed. The server re-reads them after its library monitor delay, which is 60 seconds by default. Pass each path as the server sees it.
 
-`ReportMediaUpdated` succeeds for any path, a path outside every library included, because Jellyfin accepts every report and rescans only the libraries holding a path. Both calls are sent once.
+`ReportMediaUpdated` succeeds for any path, a path outside every library included, because Jellyfin accepts every report and rescans only the libraries holding a path. Both calls are sent once and never retried.

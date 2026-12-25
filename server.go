@@ -2,8 +2,7 @@ package jellyapi
 
 import (
 	"context"
-
-	"github.com/cplieger/go/outbound/rest"
+	"net/http"
 )
 
 // Identity is the server's identity from GET /System/Info.
@@ -21,20 +20,18 @@ type wireIdentity struct {
 	Version *string `json:"Version"`
 }
 
-var noIdentity = flaw{text: "the server's id, name or version is missing"}
-
 // Identity reads GET /System/Info. An answer lacking the id, name or version,
-// or naming an empty id or version, is an *[rest.AnswerError], so a caller
+// or naming an empty id or version, is an *UnusableAnswerError, so a caller
 // pinning the server on first contact never stores an empty id. Any valid key
 // may read it, an administrator's or not.
 func (c *Client) Identity(ctx context.Context) (*Identity, error) {
-	r := rest.Request{Route: "/System/Info"}
+	const route = "/System/Info"
 	var w *wireIdentity
-	if err := c.server.Do(ctx, r, &w); err != nil {
+	if err := c.do(ctx, http.MethodGet, fixed(route), nil, isOK, &w); err != nil {
 		return nil, err
 	}
 	if w == nil || w.ID == nil || *w.ID == "" || w.Name == nil || w.Version == nil || *w.Version == "" {
-		return nil, unusable(r, noIdentity)
+		return nil, &UnusableAnswerError{Method: http.MethodGet, Path: route, Reason: ReasonIncompleteIdentity}
 	}
 	return &Identity{ID: *w.ID, Name: *w.Name, Version: *w.Version}, nil
 }

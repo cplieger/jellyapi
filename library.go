@@ -2,11 +2,11 @@ package jellyapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"unicode/utf8"
-
-	"github.com/cplieger/go/outbound/rest"
 )
 
 // Library is one library ("virtual folder") from GET /Library/VirtualFolders.
@@ -40,32 +40,27 @@ func (w *wireLibrary) library() (Library, bool) {
 	return Library{Name: *w.Name, CollectionType: w.CollectionType, ItemID: *w.ItemID, Locations: *w.Locations}, true
 }
 
-var (
-	noLibraries   = flaw{text: "it is null and no list"}
-	brokenLibrary = flaw{field: "/[]", text: "its name, id or folders are missing, or a folder has no path"}
-)
-
 // Libraries reads GET /Library/VirtualFolders, which needs an administrator's
 // key: a valid key without administrator rights is refused with
 // [httpclient.ErrForbidden]. A server with no library
 // answers an empty, non-nil slice, and a library with no folder an empty,
 // non-nil Locations; a null answer, a null library, or one lacking its name,
 // id or folder list or holding an empty folder path is an
-// *[rest.AnswerError].
+// *[UnusableAnswerError].
 func (c *Client) Libraries(ctx context.Context) ([]Library, error) {
-	r := rest.Request{Route: "/Library/VirtualFolders"}
+	const route = "/Library/VirtualFolders"
 	var wire *[]*wireLibrary
-	if err := c.server.Do(ctx, r, &wire); err != nil {
+	if err := c.do(ctx, http.MethodGet, fixed(route), nil, isOK, &wire); err != nil {
 		return nil, err
 	}
 	if wire == nil {
-		return nil, unusable(r, noLibraries)
+		return nil, &UnusableAnswerError{Method: http.MethodGet, Path: route, Reason: ReasonNotList}
 	}
 	libs := make([]Library, 0, len(*wire))
 	for _, w := range *wire {
 		lib, ok := w.library()
 		if !ok {
-			return nil, unusable(r, brokenLibrary)
+			return nil, &UnusableAnswerError{Method: http.MethodGet, Path: route, Reason: ReasonIncompleteLibrary}
 		}
 		libs = append(libs, lib)
 	}
@@ -94,34 +89,38 @@ type MediaUpdate struct {
 // ReportMediaUpdated sends POST /Library/Media/Updated, asking the server to
 // rescan the libraries holding each path. Any valid key may send it. Success
 // is a 204, which Jellyfin sends for any path, one outside every library
-// included: the report was accepted, never that a library changed. Jellyfin
-// 12.4 ignores Type. An empty or non-UTF-8 Path or a Type outside the three
-// constants is [ErrArgument], and an empty list sends nothing. It is sent once.
+// included: the report was accepted, never that a library changed; any other
+// status is a *[StatusError]. Jellyfin 12.4 ignores Type. An empty or
+// non-UTF-8 Path or a Type outside the three constants is a *[ConfigError]
+// before sending, and an empty list sends nothing. It is never retried.
 func (c *Client) ReportMediaUpdated(ctx context.Context, updates []MediaUpdate) error {
+	const route = "/Library/Media/Updated"
 	if len(updates) == 0 {
 		return nil
 	}
 	for i, u := range updates {
 		if rule := u.brokenRule(); rule != "" {
-			return refuse(fmt.Sprintf("media update %d", i), rule)
+			return &ConfigError{Input: fmt.Sprintf("media update %d", i), Rule: rule}
 		}
 	}
-	return c.write(ctx, rest.Request{Route: "/Library/Media/Updated", Body: struct {
+	// Marshal cannot fail on a struct of strings.
+	body, _ := json.Marshal(struct {
 		Updates []MediaUpdate `json:"Updates"`
-	}{updates}})
+	}{updates})
+	return c.do(ctx, http.MethodPost, fixed(route), body, isNoContent, nil)
 }
 
 // brokenRule names the rule u breaks, or "" when it breaks none.
 func (u MediaUpdate) brokenRule() string {
 	switch {
 	case u.Path == "":
-		return "has no path"
+		return "the path is empty"
 	case !utf8.ValidString(u.Path):
-		return "has a path that is not valid UTF-8, which JSON cannot carry unchanged"
+		return "the path is not valid UTF-8, which JSON cannot carry unchanged"
 	}
 	switch u.Type {
 	case UpdateCreated, UpdateModified, UpdateDeleted:
 		return ""
 	}
-	return "is not Created, Modified or Deleted"
+	return "the update type is not Created, Modified or Deleted"
 }
