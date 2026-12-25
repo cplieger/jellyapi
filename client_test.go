@@ -45,13 +45,13 @@ func statusOf(err error) int {
 	return 0
 }
 
-// target is path and query as net/url writes them, whatever their order.
+// target is path and query as rest writes them, whatever their order here.
 func target(path, query string) string {
 	q, err := url.ParseQuery(query)
 	if err != nil {
 		panic(err)
 	}
-	return path + "?" + q.Encode()
+	return path + "?" + strings.ReplaceAll(q.Encode(), "+", "%20")
 }
 
 func TestNewRefusesBadInput(t *testing.T) {
