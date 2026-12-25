@@ -7,7 +7,7 @@ The requests go through [outbound](https://pkg.go.dev/github.com/cplieger/go/out
 ## Errors
 
 | What happened | Error |
-|---|---|
+| --- | --- |
 | A status that is not 2xx | `*rest.RefusedError` with a `*httpclient.StatusError` in it. `Code` is the status: 401 for a wrong key, 403 for a key without administrator rights, 404 for an unknown item, 400 for an unknown library or series |
 | A redirect that leads out of the address you gave, for a read | `*httpclient.RedirectRefusedError` |
 | No connection, or one that broke off | what `httpclient` says of it; `httpclient.CauseOf(err)` names the cause, and `errors.Is(err, rest.ErrNotSent)` says that nothing was sent |
