@@ -8,8 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -276,6 +276,9 @@ func newBaseTransport(o *options) (*http.Transport, error) {
 	return base, nil
 }
 
+// dots turns the full stops of East Asian keyboards into the dot net/http dials for them.
+var dots = strings.NewReplacer("\u3002", ".", "\uFF0E", ".", "\uFF61", ".")
+
 // warnIfPlaintextURL warns once when the server URL is http:// to a host that
 // is neither loopback nor a dotless container name, since the key then
 // crosses the network unencrypted.
@@ -283,11 +286,11 @@ func warnIfPlaintextURL(logger *slog.Logger, u *url.URL) {
 	if u.Scheme != "http" {
 		return
 	}
-	host := u.Hostname()
+	host := dots.Replace(u.Hostname())
 	if host == "localhost" {
 		return
 	}
-	if ip := net.ParseIP(host); ip != nil {
+	if ip, err := netip.ParseAddr(host); err == nil {
 		if ip.IsLoopback() {
 			return
 		}

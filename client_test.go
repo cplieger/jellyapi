@@ -905,10 +905,18 @@ func TestPlaintextURLWarning(t *testing.T) {
 		{"http://localhost:8096", false},
 		{"http://127.0.0.1:8096", false},
 		{"http://[::1]:8096", false},
+		{"http://[::ffff:127.0.0.1]:8096", false},
+		{"http://[::1%25eth0.5]:8096", false},
+		{"http://[2001:db8::1]:8096", true},
+		{"http://[fe80::1%25eth0]:8096", true},
+		{"http://jellyfin\u3002example:8096", true},
+		{"http://jellyfin\uFF0Eexample:8096", true},
+		{"http://192\uFF610\uFF612\uFF6110:8096", true},
+		{"http://127\u30020\uFF0E0\uFF611:8096", false},
 		{"http://jellyfin:8096", false},
 	}
 	for _, tc := range cases {
-		t.Run(tc.url, func(t *testing.T) {
+		t.Run(strings.ReplaceAll(tc.url, "/", ""), func(t *testing.T) {
 			var buf bytes.Buffer
 			if _, err := New(tc.url, testKey, WithLogger(slog.New(slog.NewTextHandler(&buf, nil)))); err != nil {
 				t.Fatal(err)
