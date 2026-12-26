@@ -8,8 +8,8 @@ import (
 	"io"
 	"log/slog"
 	"math"
-	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -287,11 +287,11 @@ func warnIfPlaintextURL(logger *slog.Logger, u *url.URL) {
 	if host == "localhost" {
 		return
 	}
-	if ip := net.ParseIP(host); ip != nil {
+	if ip, err := netip.ParseAddr(host); err == nil {
 		if ip.IsLoopback() {
 			return
 		}
-	} else if !strings.Contains(host, ".") {
+	} else if !strings.ContainsAny(host, ".\u3002\uFF0E\uFF61") { // net/http dials the last three as dots
 		return
 	}
 	logger.Warn("jellyfin server URL is http:// to a non-local host; the API key will transit unencrypted. " +

@@ -905,6 +905,13 @@ func TestPlaintextURLWarning(t *testing.T) {
 		{"http://localhost:8096", false},
 		{"http://127.0.0.1:8096", false},
 		{"http://[::1]:8096", false},
+		{"http://[::ffff:127.0.0.1]:8096", false},
+		{"http://[::1%25lo]:8096", false},
+		{"http://[2001:db8::1]:8096", true},
+		{"http://[fe80::1%25eth0]:8096", true},
+		{"http://jellyfin\u3002example:8096", true},
+		{"http://jellyfin\uFF0Eexample:8096", true},
+		{"http://192\uFF610\uFF612\uFF6110:8096", true},
 		{"http://jellyfin:8096", false},
 	}
 	for _, tc := range cases {
