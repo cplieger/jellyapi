@@ -276,6 +276,9 @@ func newBaseTransport(o *options) (*http.Transport, error) {
 	return base, nil
 }
 
+// dots turns the full stops of East Asian keyboards into the dot net/http dials for them.
+var dots = strings.NewReplacer("\u3002", ".", "\uFF0E", ".", "\uFF61", ".")
+
 // warnIfPlaintextURL warns once when the server URL is http:// to a host that
 // is neither loopback nor a dotless container name, since the key then
 // crosses the network unencrypted.
@@ -283,7 +286,7 @@ func warnIfPlaintextURL(logger *slog.Logger, u *url.URL) {
 	if u.Scheme != "http" {
 		return
 	}
-	host := u.Hostname()
+	host := dots.Replace(u.Hostname())
 	if host == "localhost" {
 		return
 	}
@@ -291,7 +294,7 @@ func warnIfPlaintextURL(logger *slog.Logger, u *url.URL) {
 		if ip.IsLoopback() {
 			return
 		}
-	} else if !strings.ContainsAny(host, ".\u3002\uFF0E\uFF61") { // net/http dials the last three as dots
+	} else if !strings.Contains(host, ".") {
 		return
 	}
 	logger.Warn("jellyfin server URL is http:// to a non-local host; the API key will transit unencrypted. " +
