@@ -13,3 +13,6 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
+
+// A rewrite that was taken back the same day, 25 December 2026. Use v1.0.0-dev.40 or later.
+retract v1.0.0-dev.39
