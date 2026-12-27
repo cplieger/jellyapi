@@ -250,6 +250,11 @@ func newHTTPClient(o *options) (*http.Client, error) {
 	return withRetries(o, base), nil
 }
 
+// bodyStallTimeout gives up an answer whose body stops coming in the middle: the longest
+// one read of it may wait. net/http unpacks gzip 32 KB at a time, so it accepts about
+// 1 KB a second. A variable so a test can shorten it.
+var bodyStallTimeout = 30 * time.Second
+
 func withRetries(o *options, base http.RoundTripper) *http.Client {
 	// TransportConfig reads MaxAttempts 0 as "take the default 3", so a caller
 	// asking for no retries (n < 1) maps to -1, which tries once.
@@ -257,7 +262,7 @@ func withRetries(o *options, base http.RoundTripper) *http.Client {
 	if attempts < 1 {
 		attempts = -1
 	}
-	return httpclient.NewRetry(base, httpclient.RefuseAllRedirects, httpclient.TransportConfig{
+	return httpclient.NewRetry(httpclient.StallTimeout(base, bodyStallTimeout), httpclient.RefuseAllRedirects, httpclient.TransportConfig{
 		MaxAttempts: attempts,
 		BaseDelay:   o.baseDelay,
 		Observer:    o.observer,
