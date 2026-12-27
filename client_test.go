@@ -954,3 +954,28 @@ func TestPlaintextURLWarning(t *testing.T) {
 		})
 	}
 }
+
+// A slice of options built by conditional appends can hold a nil.
+func TestANilOptionIsSkipped(t *testing.T) {
+	if _, err := New("https://jellyfin.example", testKey, nil, WithTimeout(time.Second), nil); err != nil {
+		t.Errorf("New = %v", err)
+	}
+}
+
+// An app that sets its default logger after it built the client still gets the warning
+// there. No t.Parallel: it swaps the process's default.
+func TestTheDefaultLoggerIsAskedForWhenLogging(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(make([]byte, 64)) }))
+	defer srv.Close()
+	c := newTestClient(t, srv.URL, WithMaxBodyBytes(8))
+	saved := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(saved) })
+	var log strings.Builder
+	slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+	if _, err := c.Identity(t.Context()); err == nil {
+		t.Fatal("an answer over the cap was taken")
+	}
+	if !strings.Contains(log.String(), "exceeded read cap") {
+		t.Errorf("the default logger set after New got %q", log.String())
+	}
+}

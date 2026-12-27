@@ -2,6 +2,7 @@ package jellyapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -160,14 +161,15 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 	}
 
 	o := options{
-		logger:    slog.Default(),
 		timeout:   defaultRequestTimeout,
 		attempts:  defaultMaxAttempts,
 		baseDelay: defaultBaseDelay,
 		maxBody:   DefaultMaxBodyBytes,
 	}
 	for _, opt := range opts {
-		opt(&o)
+		if opt != nil {
+			opt(&o)
+		}
 	}
 	if o.httpClient != nil && o.caSet {
 		return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it has no effect with WithHTTPClient, whose client owns TLS"}
@@ -184,7 +186,7 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 	} else if hc, err = newHTTPClient(&o); err != nil {
 		return nil, err
 	}
-	warnIfPlaintextURL(o.logger, parsed)
+	warnIfPlaintextURL(cmp.Or(o.logger, slog.Default()), parsed)
 	return &Client{
 		httpClient: hc,
 		logger:     o.logger,
@@ -396,7 +398,7 @@ func (c *Client) decodeBody(method, route string, body io.Reader, result any, fa
 	_, _ = io.Copy(io.Discard, cr)
 
 	if cr.n > c.maxBody {
-		c.logger.Warn("jellyapi: response exceeded read cap",
+		cmp.Or(c.logger, slog.Default()).Warn("jellyapi: response exceeded read cap",
 			"method", method, "route", route, "cap_bytes", c.maxBody)
 		return &ResponseTooLargeError{Method: method, Path: route, Limit: c.maxBody}
 	}
