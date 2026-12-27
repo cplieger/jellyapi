@@ -303,7 +303,7 @@ func (c *Client) items(ctx context.Context, r itemsRead) ([]Item, error) {
 	if err := c.do(ctx, http.MethodGet, ep, nil, isOK, &wire); err != nil {
 		return nil, err
 	}
-	unusable := func(r Reason) error {
+	unusable := func(r UnusableReason) error {
 		return &UnusableAnswerError{Method: http.MethodGet, Path: itemsRoute, Reason: r}
 	}
 	switch {
@@ -329,7 +329,7 @@ func (c *Client) items(ctx context.Context, r itemsRead) ([]Item, error) {
 
 // decode turns the answer's rows into items, or names the Reason one is
 // unusable: incomplete, of an id or a type nobody asked for, or sent twice.
-func (r itemsRead) decode(rows []*wireItem) ([]Item, Reason) {
+func (r itemsRead) decode(rows []*wireItem) ([]Item, UnusableReason) {
 	items := make([]Item, 0, len(rows))
 	seen := make(map[string]bool, len(rows))
 	for _, w := range rows {

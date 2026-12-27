@@ -26,7 +26,7 @@ type recordedAnswer struct {
 	Status   int               `json:"status"`
 }
 
-var answerHeaderAllowlist = []string{"Content-Type", "Server"}
+var answerHeaderAllowlist = []string{"Content-Type", "Location", "Server"}
 
 // credentialMarkers are the names a Jellyfin credential travels under, legacy
 // headers included; a recorded answer holding one may leak it.
@@ -167,6 +167,8 @@ func TestRecordedAnswers(t *testing.T) {
 				switch name := http.CanonicalHeaderKey(h); {
 				case !slices.Contains(answerHeaderAllowlist, name):
 					t.Errorf("a header outside the allowlist %v", answerHeaderAllowlist)
+				case name == "Location" && !strings.HasPrefix(v, "../"):
+					t.Error("a Location that is not relative may name the server recorded")
 				case name == "Content-Type":
 					mediaType, _, _ = mime.ParseMediaType(v)
 				}

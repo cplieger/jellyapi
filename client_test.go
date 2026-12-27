@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -96,6 +97,20 @@ func TestNewAcceptsBasePath(t *testing.T) {
 				t.Errorf("sent %+v, want one GET %s", sent, tc.want)
 			}
 		})
+	}
+}
+
+// TestBasePath replays a server whose base URL setting is /jellyfin: under the path it
+// answers, and outside it every route redirects to the web page.
+func TestBasePath(t *testing.T) {
+	id, err := newTestClient(t, replayAnswer(t, "system-info-base-path").srv.URL+"/jellyfin").Identity(t.Context())
+	if err != nil || id.Version != "12.4.0" {
+		t.Errorf("Identity under the path = %+v, %v; want version 12.4.0", id, err)
+	}
+	_, err = newTestClient(t, replayAnswer(t, "system-info-outside-base-path").srv.URL).Identity(t.Context())
+	se, ok := errors.AsType[*StatusError](err)
+	if !ok || se.Code != http.StatusFound || errors.Is(err, ErrNotFound) || errors.Is(err, ErrRejected) {
+		t.Errorf("Identity outside the path = %v, want a 302 *StatusError that is neither ErrNotFound nor ErrRejected", err)
 	}
 }
 
@@ -199,7 +214,7 @@ func TestBodyShapes(t *testing.T) {
 	cases := []struct {
 		name   string
 		body   string
-		reason Reason
+		reason UnusableReason
 		maxLen int64
 		large  bool
 	}{
@@ -345,7 +360,7 @@ func TestLibrariesShapes(t *testing.T) {
 	const id = `"ItemId":"00000000000000000000000000000004"`
 	cases := []struct {
 		name, body string
-		reason     Reason
+		reason     UnusableReason
 	}{
 		{"null", "null", ReasonNotList},
 		{"object", "{}", ReasonNotJSON},
@@ -559,6 +574,18 @@ func TestWithObserver(t *testing.T) {
 	}
 }
 
+// A failure of another cause that comes back after WithTimeout's budget is no timeout.
+func TestALateFailureIsNoTimeout(t *testing.T) {
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		<-r.Context().Done()
+		return nil, x509.UnknownAuthorityError{}
+	})
+	c := newTestClient(t, "https://jellyfin.example", WithHTTPClient(&http.Client{Transport: rt}), WithTimeout(time.Millisecond))
+	if _, err := c.Identity(t.Context()); err == nil || httpclient.IsTransient(err) {
+		t.Errorf("err = %v, want the certificate failure, not transient", err)
+	}
+}
+
 func TestWithTimeout(t *testing.T) {
 	cases := map[string][]Option{
 		"50ms":             {WithTimeout(50 * time.Millisecond)},
@@ -582,8 +609,8 @@ func TestWithTimeout(t *testing.T) {
 				if !ok || !errors.Is(err, context.DeadlineExceeded) {
 					t.Fatalf("err = %v, want a *TransportError matching context.DeadlineExceeded", err)
 				}
-				if te.IsTransient() || httpclient.IsTransient(err) || httpclient.IsAttemptTimeout(err) {
-					t.Errorf("IsTransient() %v, httpclient.IsTransient %v, IsAttemptTimeout %v, want the call's budget terminal and unmarked", te.IsTransient(), httpclient.IsTransient(err), httpclient.IsAttemptTimeout(err))
+				if !te.IsTransient() || !httpclient.IsTransient(err) || !httpclient.IsAttemptTimeout(err) {
+					t.Errorf("IsTransient() %v, httpclient.IsTransient %v, IsAttemptTimeout %v, want the library's budget worth another try", te.IsTransient(), httpclient.IsTransient(err), httpclient.IsAttemptTimeout(err))
 				}
 				if took := time.Since(start); took != 50*time.Millisecond {
 					t.Errorf("the call took %v, want the 50ms budget", took)

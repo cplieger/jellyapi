@@ -609,7 +609,7 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, transient: true, deadline: true},
 		{name: "a read ending with io.EOF joined to a failure", steps: []bodyStep{{data: "{"}, {data: "}", err: errors.Join(io.EOF, errors.New("read failed"))}}, cause: httpclient.CauseUnknown},
 		{name: "the caller's deadline", steps: open, callerDeadline: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, deadline: true},
-		{name: "the WithTimeout budget", steps: open, budget: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, deadline: true},
+		{name: "the WithTimeout budget", steps: open, budget: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, attempt: true, transient: true, deadline: true},
 		{name: "a read that fails once", steps: []bodyStep{{data: "{"}, {err: os.ErrDeadlineExceeded}}, cause: httpclient.CauseTimeout, transient: true},
 		{name: "a cut body", steps: cut, cause: httpclient.CauseReset, transient: true},
 		{name: "a cut body past a deadline whose timer has not fired", steps: cut, passed: true, cause: httpclient.CauseReset},
@@ -742,26 +742,29 @@ func TestStatusErrorRendersNoServerText(t *testing.T) {
 	}
 }
 
-// TestReasonText pins each Reason's text, which every UnusableAnswerError
-// message carries, so a swapped or missing arm fails.
-func TestReasonText(t *testing.T) {
-	want := map[Reason]string{
-		ReasonEmpty:              "the body carries no JSON value",
-		ReasonTrailingData:       "the body carries data after its JSON value",
-		ReasonNotJSON:            "the body is not the JSON this route answers",
-		ReasonIncompleteIdentity: "the answer lacks the server's id, name or version",
-		ReasonNotList:            "the answer's list is null or missing",
-		ReasonIncompleteLibrary:  "a library lacks its name, id or folder list, or holds an empty folder path",
-		ReasonNoCount:            "the item listing carries no record count",
-		ReasonCountMismatch:      "the item listing's count disagrees with its items",
-		ReasonIncompleteItem:     "an item lacks a field it is read by",
-		ReasonUnaskedItem:        "the answer holds an item that was not asked for",
-		0:                        "the answer is unusable",
-		ReasonUnaskedItem + 1:    "the answer is unusable",
-	}
-	for r := Reason(0); r <= ReasonUnaskedItem+1; r++ {
-		if got := r.String(); got != want[r] {
-			t.Errorf("Reason(%d).String() = %q, want %q", int(r), got, want[r])
+// TestUnusableReasonWords pins each reason's word for a log and its sentence in
+// the error's text.
+func TestUnusableReasonWords(t *testing.T) {
+	for r, want := range map[UnusableReason][2]string{
+		ReasonEmpty:              {"empty", ": the body carries no JSON value"},
+		ReasonTrailingData:       {"trailing_data", ": the body carries data after its JSON value"},
+		ReasonNotJSON:            {"not_json", ": the body is not the JSON this route answers"},
+		ReasonIncompleteIdentity: {"incomplete_identity", ": the answer lacks the server's id, name or version"},
+		ReasonNotList:            {"not_list", ": the answer's list is null or missing"},
+		ReasonIncompleteLibrary:  {"incomplete_library", ": a library lacks its name, id or folder list, or holds an empty folder path"},
+		ReasonNoCount:            {"no_count", ": the item listing carries no record count"},
+		ReasonCountMismatch:      {"count_mismatch", ": the item listing's count disagrees with its items"},
+		ReasonIncompleteItem:     {"incomplete_item", ": an item lacks a field it is read by"},
+		ReasonUnaskedItem:        {"unasked_item", ": the answer holds an item that was not asked for"},
+		0:                        {"UnusableReason(0)", ""},
+		ReasonUnaskedItem + 1:    {"UnusableReason(11)", ""},
+	} {
+		if got := r.String(); got != want[0] {
+			t.Errorf("UnusableReason(%d).String() = %q, want %q", int(r), got, want[0])
+		}
+		err := &UnusableAnswerError{Method: http.MethodGet, Path: "/Items", Reason: r}
+		if got := err.Error(); got != "jellyfin GET /Items: unusable answer"+want[1] {
+			t.Errorf("Error() = %q, want it to end %q", got, want[1])
 		}
 	}
 }

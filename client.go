@@ -104,7 +104,8 @@ func WithBaseDelay(d time.Duration) Option {
 }
 
 // WithTimeout sets the per-call ceiling, applied only when the caller's
-// context has no deadline (default 30s). Non-positive values are ignored.
+// context has no deadline (default 30s). A call it ends is worth trying again,
+// as [TransportError.IsTransient] says. Non-positive values are ignored.
 func WithTimeout(d time.Duration) Option {
 	return func(o *options) {
 		if d > 0 {
@@ -312,10 +313,18 @@ func fixed(route string) endpoint { return endpoint{route: route} }
 // do sends one request with the optional JSON body, checks the status against
 // want, and decodes a JSON answer into result when result is non-nil.
 func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte, want func(int) bool, result any) error {
+	caller := ctx
 	ctx, cancel := httpclient.ContextWithDefaultTimeout(ctx, c.timeout)
 	defer cancel()
 
 	route := ep.route
+	failed := func(err error) error {
+		alive := live(caller)
+		if alive && !live(ctx) && errors.Is(err, context.DeadlineExceeded) { // WithTimeout's budget ran out
+			err = httpclient.AttemptTimeout(err)
+		}
+		return newTransportError(method, route, err, alive)
+	}
 	sent := ep.path
 	if sent == "" {
 		sent = route
@@ -331,7 +340,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	}
 	req, err := http.NewRequestWithContext(ctx, method, target.String(), reader)
 	if err != nil {
-		return newTransportError(method, route, err, live(ctx))
+		return failed(err)
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Authorization", c.authHeader.Reveal())
@@ -341,7 +350,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return newTransportError(method, route, err, live(ctx))
+		return failed(err)
 	}
 	defer resp.Body.Close()
 
@@ -353,11 +362,11 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 		httpclient.DrainClose(resp.Body)
 		return nil
 	}
-	return c.decodeBody(ctx, method, route, resp.Body, result)
+	return c.decodeBody(method, route, resp.Body, result, failed)
 }
 
 // live is false once ctx has ended, and for a deadline already past before
-// its timer fires, so the call's budget wins a tie with an attempt's timer.
+// its timer fires, so it wins a tie with an attempt's timer.
 func live(ctx context.Context) bool {
 	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
 		return false
@@ -373,7 +382,7 @@ func isNoContent(code int) bool { return code == http.StatusNoContent }
 // outranks every other failure, so an oversized body is always the typed
 // *ResponseTooLargeError; a failed read of the body is a *TransportError; a
 // body read to its end that is not one JSON value is an *UnusableAnswerError.
-func (c *Client) decodeBody(ctx context.Context, method, route string, body io.Reader, result any) error {
+func (c *Client) decodeBody(method, route string, body io.Reader, result any, failed func(error) error) error {
 	// One byte past the cap detects an over-cap body; at the int64 maximum
 	// maxBody+1 would wrap negative, which io.LimitReader reads as zero bytes.
 	limit := c.maxBody
@@ -392,9 +401,9 @@ func (c *Client) decodeBody(ctx context.Context, method, route string, body io.R
 		return &ResponseTooLargeError{Method: method, Path: route, Limit: c.maxBody}
 	}
 	if cr.err != nil {
-		return newTransportError(method, route, cr.err, live(ctx))
+		return failed(cr.err)
 	}
-	unusable := func(r Reason) error { return &UnusableAnswerError{Method: method, Path: route, Reason: r} }
+	unusable := func(r UnusableReason) error { return &UnusableAnswerError{Method: method, Path: route, Reason: r} }
 	switch {
 	case decErr == nil && extra:
 		return unusable(ReasonTrailingData)
