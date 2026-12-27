@@ -201,7 +201,7 @@ const (
 	// type, a non-folder item lacking its path, or one whose media sources or
 	// streams lack the fields they are read by.
 	ReasonIncompleteItem
-	// ReasonUnaskedItem is an item whose id was not asked for, or one sent
+	// ReasonUnaskedItem is an item whose id or type was not asked for, or one sent
 	// twice.
 	ReasonUnaskedItem
 )

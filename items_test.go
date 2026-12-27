@@ -37,6 +37,10 @@ const (
 	// The fifth set: 103 movies, 101 of them named Cap Film, and a movie
 	// with two versions.
 	capMoviesLib = "00000000000000000000000000000300"
+	pairLib      = "00000000000000000000000000000400"
+	alphaFilmID  = "00000000000000000000000000000402"
+	betaFilmID   = "00000000000000000000000000000404"
+	gammaFilmID  = "00000000000000000000000000000406"
 	twoVersionID = "000000000000000000000000000003b6"
 )
 
@@ -141,7 +145,7 @@ func TestItemsByName(t *testing.T) {
 					t.Errorf("%s carries sources the search did not ask for", it.Name)
 				}
 			}
-			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&" + tc.query + "&Fields=Path&IsMissing=false"
+			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&" + tc.query + "&Fields=Path&IsMissing=false&CollapseBoxSetItems=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -178,7 +182,7 @@ func TestItemsByNameNoHit(t *testing.T) {
 			if err != nil || got == nil || len(got) != 0 {
 				t.Errorf("ItemsByName = %#v, %v; want an empty non-nil slice and no error", got, err)
 			}
-			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&SearchTerm=" + tc.term + "&IncludeItemTypes=Movie&Fields=Path&IsMissing=false"
+			want := "/Items?Recursive=true&ParentId=" + tc.lib + "&SearchTerm=" + tc.term + "&IncludeItemTypes=Movie&Fields=Path&IsMissing=false&CollapseBoxSetItems=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
@@ -325,6 +329,11 @@ func TestItemsUnder(t *testing.T) {
 			{titledShowID, "Titled Show", KindSeries, "/media/tv/Titled Show"},
 		}},
 		{"items-under-library-no-hit", flatShowsLib, "Movie", []ItemKind{KindMovie}, []hit{}},
+		{"items-under-library-in-a-collection", pairLib, "Movie", []ItemKind{KindMovie}, []hit{
+			{alphaFilmID, "Alpha Film (2001)", KindMovie, "/media/movies/Alpha Film (2001)/Alpha Film (2001).mkv"},
+			{betaFilmID, "Beta Film (2002)", KindMovie, "/media/movies/Beta Film (2002)/Beta Film (2002).mkv"},
+			{gammaFilmID, "Gamma Film (2003)", KindMovie, "/media/movies/Gamma Film (2003)/Gamma Film (2003).mkv"},
+		}},
 		{"items-under-non-admin", flatShowID, "Episode", []ItemKind{KindEpisode, KindEpisode}, []hit{flatEp1, flatEp2}},
 	}
 	for _, tc := range cases {
@@ -342,11 +351,22 @@ func TestItemsUnder(t *testing.T) {
 					t.Errorf("%s carries sources the listing did not ask for", it.Name)
 				}
 			}
-			want := "/Items?Recursive=true&ParentId=" + tc.parent + "&IncludeItemTypes=" + tc.types + "&Fields=Path&IsMissing=false"
+			want := "/Items?Recursive=true&ParentId=" + tc.parent + "&IncludeItemTypes=" + tc.types + "&Fields=Path&IsMissing=false&CollapseBoxSetItems=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
 		})
+	}
+}
+
+// TestItemsUnderRefusesATypeNobodyAskedFor replays what Jellyfin 12.4 answers without
+// CollapseBoxSetItems: a collection in place of its two films, and a count that fits.
+func TestItemsUnderRefusesATypeNobodyAskedFor(t *testing.T) {
+	r := replayAnswer(t, "items-under-library-collapsed")
+	got, err := newTestClient(t, r.srv.URL).ItemsUnder(t.Context(), pairLib, KindMovie)
+	ue, ok := errors.AsType[*UnusableAnswerError](err)
+	if !ok || ue.Reason != ReasonUnaskedItem || got != nil {
+		t.Errorf("ItemsUnder = %+v, %v; want no items and an *UnusableAnswerError with ReasonUnaskedItem", hits(got), err)
 	}
 }
 
@@ -424,7 +444,7 @@ func TestItemsByIDStreams(t *testing.T) {
 	if !slices.Equal(src.Streams, want) {
 		t.Errorf("streams =\n%+v\nwant\n%+v", src.Streams, want)
 	}
-	wantSent := "/Items?Ids=" + movieID + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false"
+	wantSent := "/Items?Ids=" + movieID + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false&CollapseBoxSetItems=false"
 	if sent := r.requests(); len(sent) != 1 || sent[0].Method != http.MethodGet || sent[0].Path != wantSent {
 		t.Errorf("sent %+v, want one GET %s", sent, wantSent)
 	}
@@ -487,7 +507,7 @@ func TestItemsByID(t *testing.T) {
 			if !slices.Equal(sources, tc.sources) {
 				t.Errorf("source counts = %v, want %v", sources, tc.sources)
 			}
-			want := "/Items?Ids=" + tc.sentIDs + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false"
+			want := "/Items?Ids=" + tc.sentIDs + "&Fields=MediaStreams,MediaSources,Path&IsMissing=false&CollapseBoxSetItems=false"
 			if sent := r.requests(); len(sent) != 1 || sent[0].Path != want {
 				t.Errorf("sent %+v, want one GET %s", sent, want)
 			}
