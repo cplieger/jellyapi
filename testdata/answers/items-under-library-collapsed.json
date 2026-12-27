@@ -1,5 +1,5 @@
 {
- "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000400&IncludeItemTypes=Movie&Fields=Path&IsMissing=false: the same without CollapseBoxSetItems, with an administrator API key: the collection stands in for its two films",
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000400&IncludeItemTypes=Movie&Fields=Path&IsMissing=false: the Movie items under the library of items-under-library-in-a-collection, asked without CollapseBoxSetItems, with an administrator API key: the collection stands in for its two films",
  "jellyfin": "12.4.0",
  "status": 200,
  "headers": {

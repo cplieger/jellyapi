@@ -4,7 +4,7 @@ This page lists, newest first, what each release of jellyapi asks you to change.
 
 ## A library's listing holds the films and series of a collection
 
-- **If you keep the result of `ItemsUnder` for films or series**, and ask with an API key, list the library again after the upgrade. Until now Jellyfin put a collection in place of the films or series in it, so they were missing without an error. Searches with `ItemsByName` and listings of episodes were not affected.
+- **If you keep the result of `ItemsUnder` for films or series**, list the library again after the upgrade. Until now Jellyfin could put a collection in place of the films or series in it, so they were missing without an error. It always does so for an API key, and for a user's session token when the server groups films or shows into collections. Searches with `ItemsByName` and listings of episodes were not affected.
 - An answer that holds an item of a type you did not ask for is now an `*UnusableAnswerError` with `ReasonUnaskedItem`.
 
 ## A TransportError answers as httpclient reads its failure

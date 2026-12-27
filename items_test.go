@@ -611,6 +611,7 @@ func TestItemsAnswerShapes(t *testing.T) {
 		{"stream with no forced flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
 		{"stream with a null hearing-impaired flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsForced":false,"IsHearingImpaired":null}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
 		{"search hit twice", `{"Items":[` + bareMovie + `,` + bareMovie + `],"TotalRecordCount":2}`, true, ReasonUnaskedItem},
+		{"a search hit of another type", `{"Items":[{"Id":"` + movieID + `","Name":"The Pair","Type":"BoxSet","Path":"/x","IsFolder":true}],"TotalRecordCount":1}`, true, ReasonUnaskedItem},
 		{"unasked item", `{"Items":[` + okMovieB + `],"TotalRecordCount":1}`, false, ReasonUnaskedItem},
 		{"item twice", `{"Items":[` + okMovie + `,` + okMovie + `],"TotalRecordCount":2}`, false, ReasonCountMismatch},
 	}

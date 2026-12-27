@@ -232,8 +232,9 @@ func (r Reason) String() string {
 	return "the answer is unusable"
 }
 
-// UnusableAnswerError is a 200 that no Jellyfin server writes for the route:
-// what a wrong base URL, a non-Jellyfin origin or a proxy answers.
+// UnusableAnswerError is a 200 this library cannot use: what a wrong base URL, a
+// non-Jellyfin origin or a proxy answers, or a listing that does not hold what was
+// asked for.
 type UnusableAnswerError struct {
 	Method string
 	// Path is the route the call sent, which never holds the API key.

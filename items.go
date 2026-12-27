@@ -295,7 +295,8 @@ func (c *Client) items(ctx context.Context, r itemsRead) ([]Item, error) {
 	// https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Item/BaseItemRepository.TranslateQuery.cs#L1005
 	//
 	// CollapseBoxSetItems=false keeps the films and series of a collection. Without it
-	// 12.4 answers an API key's listing with the BoxSet in their place, and counts that:
+	// 12.4 answers the BoxSet in their place, and counts that: to an API key always, to a
+	// user when the server groups films or shows into collections:
 	// https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Entities/Folder.cs#L1303
 	ep := endpoint{route: itemsRoute, query: r.query + "&IsMissing=false&CollapseBoxSetItems=false"}
 	var wire *wireItems
