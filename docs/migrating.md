@@ -2,6 +2,12 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## A server that hangs is worth another try, and reasons have words
+
+- **If you repeat a call as long as `IsTransient()` is true**, make sure that you wait in between. When your context has no deadline and a server hangs until the budget of `WithTimeout` ends the call (30 seconds by default), the error is now transient and carries httpclient's `AttemptTimeout` mark. It was final. A deadline or a cancel of your own is final as before.
+- **If you name the type `Reason`**, name it `UnusableReason`. Its constants keep their names.
+- **If you log or compare a reason's text**, note that `String()` now gives a word, such as `not_json` or `no_count`, where it gave a sentence. The text of the `*UnusableAnswerError` keeps the sentence.
+
 ## A library's listing holds the films and series of a collection
 
 - **If you keep the result of `ItemsUnder` for films or series**, list the library again after the upgrade. Until now Jellyfin could put a collection in place of the films or series in it, so they were missing without an error. It always does so for an API key, and for a user's session token when the server groups films or shows into collections. Searches with `ItemsByName` and listings of episodes were not affected.

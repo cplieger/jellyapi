@@ -2,6 +2,7 @@ package jellyapi
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -311,6 +312,21 @@ func TestItemsByNameRefusesBeforeSending(t *testing.T) {
 	}
 }
 
+func TestItemsByIDPastTheRequestLine(t *testing.T) {
+	ids := make([]string, 250)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("%032x", i+1)
+	}
+	r := replayAnswer(t, "items-by-id-line-too-long")
+	_, err := newTestClient(t, r.srv.URL).ItemsByID(t.Context(), ids...)
+	if sent := r.requests(); len(sent) != 1 || strings.Count(sent[0].Path, "00000000") < len(ids) {
+		t.Errorf("sent %d requests, want one that holds all %d ids", len(sent), len(ids))
+	}
+	if se, ok := errors.AsType[*StatusError](err); !ok || se.Code != http.StatusRequestURITooLong || !errors.Is(err, ErrRejected) {
+		t.Errorf("ItemsByID of 250 ids = %v, want a 414 *StatusError matching ErrRejected", err)
+	}
+}
+
 func TestItemsUnder(t *testing.T) {
 	flatEp1 := hit{flatEp1ID, "Flat Show - S01E01", KindEpisode, "/media/tv/Flat Show/Flat Show - S01E01.mkv"}
 	flatEp2 := hit{flatEp2ID, "Flat Show - S01E02", KindEpisode, "/media/tv/Flat Show/Flat Show - S01E02.mkv"}
@@ -581,7 +597,7 @@ func TestItemsAnswerShapes(t *testing.T) {
 	cases := []struct {
 		name, body string
 		byName     bool
-		reason     Reason
+		reason     UnusableReason
 	}{
 		{"null", `null`, false, ReasonNotList},
 		{"no items", `{"TotalRecordCount":0}`, false, ReasonNotList},

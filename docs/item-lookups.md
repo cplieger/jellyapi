@@ -106,7 +106,7 @@ Each of `ItemsByName`, `ItemsUnder` and `ItemsByID` compares the items it got wi
 
 An answer is decoded from at most 4 MB, which `WithMaxBodyBytes` changes. A larger answer is a `*ResponseTooLargeError`. 4 MB holds about 5,000 items from `ItemsUnder`, so list a series rather than a large library. It holds about 250 video items with their streams from `ItemsByID`.
 
-`ItemsByID` sends its ids in the request line and does not split a long list. Past about 200 ids, the line passes the 8 KB limit of Jellyfin's web server. A 300-id request got no answer in the test recordings. Such a call ends at its deadline with a `*TransportError`, not `ErrRejected`. Send at most about 200 ids per call.
+`ItemsByID` sends its ids in the request line and does not split a long list. The line may hold 8 KB: Jellyfin 12.4.0 answered 245 ids, and refused 250 with a 414, which is an `ErrRejected`. A longer base path or a proxy with a lower limit leaves room for fewer, so send at most about 200 ids per call.
 
 ## Asking the server to re-read files
 

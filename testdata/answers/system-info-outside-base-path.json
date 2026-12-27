@@ -1,0 +1,10 @@
+{
+ "request": "GET /System/Info on a server whose base URL setting is /jellyfin, with an administrator API key: a redirect to ../jellyfin/web/",
+ "jellyfin": "12.4.0",
+ "status": 302,
+ "headers": {
+  "Location": "../jellyfin/web/",
+  "Server": "Kestrel"
+ },
+ "body": ""
+}

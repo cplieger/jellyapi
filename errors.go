@@ -103,9 +103,8 @@ var (
 
 // newTransportError keeps only the cause class, the transience, the sentinels
 // and the marks of err, as httpclient's log-safe view of err answers them: the
-// rest of its chain names the dialed address. live is whether the call's own
-// context, the caller's with WithTimeout's budget, had not ended when err came
-// back.
+// rest of its chain names the dialed address. live is whether the caller's
+// context had not ended when err came back.
 func newTransportError(method, route string, err error, live bool) *TransportError {
 	// One bounded read: an app's error tree can be endless, or answer a second
 	// walk differently.
@@ -146,12 +145,14 @@ func (e *TransportError) Is(target error) bool {
 
 // Unwrap returns the marks the failure carried over a fixed error, or nil when
 // it kept neither: httpclient's Permanent mark, and its AttemptTimeout mark
-// only while the call's context was live. So httpclient reads e as e reports
+// only while the caller's context was live. So httpclient reads e as e reports
 // itself.
 func (e *TransportError) Unwrap() error { return e.chain }
 
 // IsTransient reports whether a new call is worth trying: false once the
-// call's own context had ended, else [httpclient.IsTransient] of the failure.
+// caller's context had ended, true when [WithTimeout]'s ceiling ended the call,
+// else [httpclient.IsTransient] of the failure. After RefreshItem or
+// ReportMediaUpdated it does not say that the server did nothing.
 func (e *TransportError) IsTransient() bool { return e.transient }
 
 // ResponseTooLargeError is an answer whose body exceeds the read cap
@@ -170,13 +171,13 @@ func (e *ResponseTooLargeError) Error() string {
 // IsTransient is false: the server writes the same answer again.
 func (*ResponseTooLargeError) IsTransient() bool { return false }
 
-// Reason says why an accepted answer is unusable.
-type Reason int
+// UnusableReason says why an accepted answer is unusable.
+type UnusableReason int
 
 // The reasons an [UnusableAnswerError] carries.
 const (
 	// ReasonEmpty is a body that is empty or whitespace alone.
-	ReasonEmpty Reason = iota + 1
+	ReasonEmpty UnusableReason = iota + 1
 	// ReasonTrailingData is a body holding data after its JSON value.
 	ReasonTrailingData
 	// ReasonNotJSON is a body that is not the JSON the route answers: an HTML
@@ -206,30 +207,27 @@ const (
 	ReasonUnaskedItem
 )
 
-func (r Reason) String() string {
-	switch r {
-	case ReasonEmpty:
-		return "the body carries no JSON value"
-	case ReasonTrailingData:
-		return "the body carries data after its JSON value"
-	case ReasonNotJSON:
-		return "the body is not the JSON this route answers"
-	case ReasonIncompleteIdentity:
-		return "the answer lacks the server's id, name or version"
-	case ReasonNotList:
-		return "the answer's list is null or missing"
-	case ReasonIncompleteLibrary:
-		return "a library lacks its name, id or folder list, or holds an empty folder path"
-	case ReasonNoCount:
-		return "the item listing carries no record count"
-	case ReasonCountMismatch:
-		return "the item listing's count disagrees with its items"
-	case ReasonIncompleteItem:
-		return "an item lacks a field it is read by"
-	case ReasonUnaskedItem:
-		return "the answer holds an item that was not asked for"
+var unusableWords = [...]struct{ word, text string }{
+	ReasonEmpty:              {"empty", "the body carries no JSON value"},
+	ReasonTrailingData:       {"trailing_data", "the body carries data after its JSON value"},
+	ReasonNotJSON:            {"not_json", "the body is not the JSON this route answers"},
+	ReasonIncompleteIdentity: {"incomplete_identity", "the answer lacks the server's id, name or version"},
+	ReasonNotList:            {"not_list", "the answer's list is null or missing"},
+	ReasonIncompleteLibrary:  {"incomplete_library", "a library lacks its name, id or folder list, or holds an empty folder path"},
+	ReasonNoCount:            {"no_count", "the item listing carries no record count"},
+	ReasonCountMismatch:      {"count_mismatch", "the item listing's count disagrees with its items"},
+	ReasonIncompleteItem:     {"incomplete_item", "an item lacks a field it is read by"},
+	ReasonUnaskedItem:        {"unasked_item", "the answer holds an item that was not asked for"},
+}
+
+func (r UnusableReason) known() bool { return r > 0 && int(r) < len(unusableWords) }
+
+// String is the reason's word for a log field, such as "not_json".
+func (r UnusableReason) String() string {
+	if !r.known() {
+		return "UnusableReason(" + strconv.Itoa(int(r)) + ")"
 	}
-	return "the answer is unusable"
+	return unusableWords[r].word
 }
 
 // UnusableAnswerError is a 200 this library cannot use: what a wrong base URL, a
@@ -239,11 +237,15 @@ type UnusableAnswerError struct {
 	Method string
 	// Path is the route the call sent, which never holds the API key.
 	Path   string
-	Reason Reason
+	Reason UnusableReason
 }
 
 func (e *UnusableAnswerError) Error() string {
-	return fmt.Sprintf("jellyfin %s %s: unusable answer: %s", e.Method, e.Path, e.Reason)
+	msg := "jellyfin " + e.Method + " " + e.Path + ": unusable answer"
+	if e.Reason.known() {
+		msg += ": " + unusableWords[e.Reason].text
+	}
+	return msg
 }
 
 // IsTransient is false: the server writes the same answer again.
