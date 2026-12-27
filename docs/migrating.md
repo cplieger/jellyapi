@@ -2,6 +2,13 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## The address is read as in the other libraries
+
+`New` reads the server's address with httpclient's `ParseBaseURL`. The `*ConfigError` holds an `*httpclient.BaseURLError`, whose `Reason` is one word for your settings page.
+
+- **If the path of the address holds `..`, a double slash or `%2F`**, or the name of the server has letters outside ASCII, write it plainly, a name as `xn--...`. Write a space in the path as `%20`, an `@` as `%40` and a letter outside ASCII as its percent escape. A port has no zeros in front, and a `:` is followed by one. The library cleaned such a path itself before.
+- **If a test compares the `Rule` of a `*ConfigError` for a wrong address**, compare the `Reason` instead. The sentence is httpclient's now.
+
 ## Error texts begin with jellyapi
 
 - **If a log search or a test reads the text of an error**, change its first word. `jellyfin GET /System/Info: 401 Unauthorized` is now `jellyapi: GET /System/Info: 401 Unauthorized`.

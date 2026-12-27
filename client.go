@@ -154,9 +154,9 @@ func WithMaxBodyBytes(n int64) Option {
 // every redirect. A refused input is a *[ConfigError] naming no URL or key, which
 // matches [ErrConfig].
 func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
-	parsed, err := parseBaseURL(baseURL)
+	parsed, err := httpclient.ParseBaseURL(baseURL, httpclient.AllowPlaintext(true))
 	if err != nil {
-		return nil, err
+		return nil, &ConfigError{Input: "Jellyfin server URL", Rule: err.Error(), cause: err, setup: true}
 	}
 	if tokenErr := checkToken(key.Reveal()); tokenErr != nil {
 		return nil, tokenErr
@@ -197,35 +197,6 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 		timeout:    o.timeout,
 		maxBody:    o.maxBody,
 	}, nil
-}
-
-func parseBaseURL(raw string) (*url.URL, error) {
-	u, err := url.Parse(raw)
-	if err != nil {
-		return nil, urlError("it does not parse as a URL")
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return nil, urlError("it must use the http or https scheme")
-	}
-	if u.Hostname() == "" {
-		return nil, urlError("it must include a host")
-	}
-	if u.User != nil {
-		return nil, urlError("it must not carry user information")
-	}
-	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return nil, urlError("it must not carry a query or fragment")
-	}
-	// Cleaned once, escapes kept: do appends each route verbatim, so no
-	// route is path-cleaned out of the base path.
-	u = u.JoinPath()
-	u.Path = strings.TrimSuffix(u.Path, "/")
-	u.RawPath = strings.TrimSuffix(u.RawPath, "/")
-	return u, nil
-}
-
-func urlError(rule string) error {
-	return &ConfigError{Input: "Jellyfin server URL", Rule: rule, setup: true}
 }
 
 // checkToken refuses a key that would break out of the quoted header value
@@ -286,9 +257,6 @@ func newBaseTransport(o *options) (*http.Transport, error) {
 	return base, nil
 }
 
-// dots turns the full stops of East Asian keyboards into the dot net/http dials for them.
-var dots = strings.NewReplacer("\u3002", ".", "\uFF0E", ".", "\uFF61", ".")
-
 // warnIfPlaintextURL warns once when the server URL is http:// to a host that
 // is neither loopback nor a dotless container name, since the key then
 // crosses the network unencrypted.
@@ -296,7 +264,7 @@ func warnIfPlaintextURL(logger *slog.Logger, u *url.URL) {
 	if u.Scheme != "http" {
 		return
 	}
-	host := dots.Replace(u.Hostname())
+	host := u.Hostname()
 	if host == "localhost" {
 		return
 	}

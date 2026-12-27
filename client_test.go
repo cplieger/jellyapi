@@ -74,16 +74,20 @@ func TestNewRefusesBadInput(t *testing.T) {
 	}
 }
 
+func TestARefusedAddressNamesItsReason(t *testing.T) {
+	_, err := New("http://user:secret@jellyfin:8096", testKey)
+	e, ok := errors.AsType[*httpclient.BaseURLError](err)
+	if !ok || e.Reason != httpclient.BaseURLUserInfo || !errors.Is(err, ErrConfig) || strings.Contains(err.Error(), "secret") {
+		t.Errorf("err = %v, want the reason %q and no part of the address", err, httpclient.BaseURLUserInfo)
+	}
+}
+
 func TestNewAcceptsBasePath(t *testing.T) {
 	cases := []struct{ base, want string }{
 		{"", "/System/Info"},
 		{"/", "/System/Info"},
 		{"/jellyfin", "/jellyfin/System/Info"},
 		{"/jellyfin/", "/jellyfin/System/Info"},
-		{"/jellyfin//", "/jellyfin/System/Info"},
-		{"/a/../jellyfin", "/jellyfin/System/Info"},
-		{"/jellyfin/./x", "/jellyfin/x/System/Info"},
-		{"/jelly%2Ffin", "/jelly%2Ffin/System/Info"},
 		{"/my%20lib", "/my%20lib/System/Info"},
 	}
 	for _, tc := range cases {
@@ -937,10 +941,6 @@ func TestPlaintextURLWarning(t *testing.T) {
 		{"http://[::1%25eth0.5]:8096", false},
 		{"http://[2001:db8::1]:8096", true},
 		{"http://[fe80::1%25eth0]:8096", true},
-		{"http://jellyfin\u3002example:8096", true},
-		{"http://jellyfin\uFF0Eexample:8096", true},
-		{"http://192\uFF610\uFF612\uFF6110:8096", true},
-		{"http://127\u30020\uFF0E0\uFF611:8096", false},
 		{"http://jellyfin:8096", false},
 	}
 	for _, tc := range cases {
