@@ -2,6 +2,14 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## Error texts begin with jellyapi
+
+- **If a log search or a test reads the text of an error**, change its first word. `jellyfin GET /System/Info: 401 Unauthorized` is now `jellyapi: GET /System/Info: 401 Unauthorized`.
+
+New beside it: `jellyapi.KindOf(err)` sorts every error into one kind ([Kinds of errors](errors.md#kinds-of-errors)), and `jellyapi.ErrConfig` matches everything `New` refuses.
+
+- **If your code compares an `*UnusableAnswerError` with `ReasonNotJSON`**, decide what it does with `ReasonDamaged` (`damaged`): Jellyfin's JSON that breaks off or has a field of another type. Both were `ReasonNotJSON`, which stays for a web page and for JSON of another shape.
+
 ## A server that hangs is worth another try, and reasons have words
 
 - **If you repeat a call as long as `IsTransient()` is true**, make sure that you wait in between. When your context has no deadline and a server hangs until the budget of `WithTimeout` ends the call (30 seconds by default), the error is now transient and carries httpclient's `AttemptTimeout` mark. It was final. A deadline or a cancel of your own is final as before.

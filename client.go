@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -150,7 +151,8 @@ func WithMaxBodyBytes(n int64) Option {
 // direct unless [WithProxy] names a proxy, bounds each attempt's headers, and
 // retries reads on [httpclient.IsRetryableStatus] statuses and transient
 // transport errors. Every client, a [WithHTTPClient] one included, refuses
-// every redirect. A refused input is a *[ConfigError] naming no URL or key.
+// every redirect. A refused input is a *[ConfigError] naming no URL or key, which
+// matches [ErrConfig].
 func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 	parsed, err := parseBaseURL(baseURL)
 	if err != nil {
@@ -172,10 +174,10 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 		}
 	}
 	if o.httpClient != nil && o.caSet {
-		return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it has no effect with WithHTTPClient, whose client owns TLS"}
+		return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it has no effect with WithHTTPClient, whose client owns TLS", setup: true}
 	}
 	if o.httpClient != nil && o.proxy != nil {
-		return nil, &ConfigError{Input: "proxy", Rule: "it has no effect with WithHTTPClient, whose client owns its transport"}
+		return nil, &ConfigError{Input: "proxy", Rule: "it has no effect with WithHTTPClient, whose client owns its transport", setup: true}
 	}
 
 	var hc *http.Client
@@ -223,7 +225,7 @@ func parseBaseURL(raw string) (*url.URL, error) {
 }
 
 func urlError(rule string) error {
-	return &ConfigError{Input: "Jellyfin server URL", Rule: rule}
+	return &ConfigError{Input: "Jellyfin server URL", Rule: rule, setup: true}
 }
 
 // checkToken refuses a key that would break out of the quoted header value
@@ -231,12 +233,12 @@ func urlError(rule string) error {
 // ASCII, a double quote or a backslash.
 func checkToken(token string) error {
 	if token == "" {
-		return &ConfigError{Input: "Jellyfin API key", Rule: "it is empty"}
+		return &ConfigError{Input: "Jellyfin API key", Rule: "it is empty", setup: true}
 	}
 	for i := range len(token) {
 		b := token[i]
 		if b < 0x21 || b > 0x7e || b == '"' || b == '\\' {
-			return &ConfigError{Input: "Jellyfin API key", Rule: "it holds a space, quote, backslash or non-printable byte"}
+			return &ConfigError{Input: "Jellyfin API key", Rule: "it holds a space, quote, backslash or non-printable byte", setup: true}
 		}
 	}
 	return nil
@@ -275,7 +277,7 @@ func newBaseTransport(o *options) (*http.Transport, error) {
 	if o.caSet {
 		var err error
 		if base, err = httpclient.CATransport(o.caPEM, proxy); err != nil {
-			return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it holds no usable certificate"}
+			return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it holds no usable certificate", setup: true}
 		}
 	} else {
 		base = httpclient.Transport(proxy)
@@ -326,6 +328,11 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 
 	route := ep.route
 	failed := func(err error) error {
+		// A caller can end ctx with a cause, such as the refused connection of another
+		// call, and net/http hands that over as this call's error.
+		if ended := caller.Err(); ended != nil && context.Cause(caller) != ended { //nolint:errorlint // Cause is Err itself without a cause of the caller's
+			err = ended
+		}
 		alive := live(caller)
 		if alive && !live(ctx) && errors.Is(err, context.DeadlineExceeded) { // WithTimeout's budget ran out
 			err = httpclient.AttemptTimeout(err)
@@ -419,16 +426,22 @@ func (c *Client) decodeBody(method, route string, body io.Reader, result any, fa
 	case errors.Is(decErr, io.EOF):
 		return unusable(ReasonEmpty)
 	}
+	other, ok := errors.AsType[*json.UnmarshalTypeError](decErr)
+	if (cr.first == '{' || cr.first == '[') && (!ok || other.Field != "") {
+		return unusable(ReasonDamaged)
+	}
 	return unusable(ReasonNotJSON)
 }
 
-// hasNonSpace reports whether r holds a byte that is not JSON whitespace
-// (RFC 8259 section 2).
+// isJSONSpace is RFC 8259 section 2's whitespace.
+func isJSONSpace(b byte) bool { return b == ' ' || b == '\t' || b == '\n' || b == '\r' }
+
+// hasNonSpace reports whether r holds a byte that is not JSON whitespace.
 func hasNonSpace(r io.Reader) bool {
 	var b [1]byte
 	for {
 		n, err := r.Read(b[:])
-		if n > 0 && b[0] != ' ' && b[0] != '\t' && b[0] != '\n' && b[0] != '\r' {
+		if n > 0 && !isJSONSpace(b[0]) {
 			return true
 		}
 		if err != nil {
@@ -437,14 +450,15 @@ func hasNonSpace(r io.Reader) bool {
 	}
 }
 
-// countingReader counts the bytes read and keeps the first read error other
-// than io.EOF, which tells a transfer cut short from a body that ended. It
+// countingReader counts the bytes read, keeps the first one that is no JSON whitespace
+// and the first read error other than io.EOF, which tells a transfer cut short from a body that ended. It
 // reads nothing after it, so a body that blocks after a failed read never
 // spends the rest of the call's budget.
 type countingReader struct {
-	r   io.Reader
-	err error
-	n   int64
+	r     io.Reader
+	err   error
+	n     int64
+	first byte
 }
 
 func (cr *countingReader) Read(p []byte) (int, error) {
@@ -453,6 +467,11 @@ func (cr *countingReader) Read(p []byte) (int, error) {
 	}
 	n, err := cr.r.Read(p)
 	cr.n += int64(n)
+	if cr.first == 0 {
+		if i := slices.IndexFunc(p[:n], func(b byte) bool { return !isJSONSpace(b) }); i >= 0 {
+			cr.first = p[i]
+		}
+	}
 	if err != nil && err != io.EOF { //nolint:errorlint // io.Reader returns io.EOF itself; anything else is a failed read
 		cr.err = err
 	}

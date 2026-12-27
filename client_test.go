@@ -224,7 +224,8 @@ func TestBodyShapes(t *testing.T) {
 		{name: "trailing page", body: info + "<html></html>", reason: ReasonTrailingData},
 		{name: "html page", body: "<html>login</html>", reason: ReasonNotJSON},
 		{name: "array", body: "[1,2]", reason: ReasonNotJSON},
-		{name: "ends mid value", body: info[:len(info)/2], reason: ReasonNotJSON},
+		{name: "field of another type", body: `{"Id":7}`, reason: ReasonDamaged},
+		{name: "ends mid value", body: info[:len(info)/2], reason: ReasonDamaged},
 		{name: "over cap", body: info, maxLen: int64(len(info)) - 1, large: true},
 	}
 	for _, tc := range cases {

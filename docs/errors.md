@@ -16,8 +16,30 @@ This page lists the errors jellyapi returns and when it retries a request, for d
 - A 200 that jellyapi cannot use is an `*UnusableAnswerError` naming its `Reason`, an `UnusableReason`. Log `Reason.String()`, a word such as `not_json`, because a JSON log handler writes the bare value as a number. A wrong base URL or a proxy answers most of them. An HTML page, an empty body, a server-info answer with no id and a library with no folder list are examples.
 - An answer over the body cap is a `*ResponseTooLargeError`.
 - An item listing holding fewer items than its record count, or a name search that reached the 100-candidate limit, is a `*ShortAnswerError`. It is returned beside the items read, and an item missing from them is not known to be absent.
-- A base URL, key, id, name, kind or update refused before anything is sent is a `*ConfigError`.
+- A base URL, key, id, name, kind or update refused before anything is sent is a `*ConfigError`. When `New` refused it, `errors.Is(err, jellyapi.ErrConfig)` is true too.
 - Every error type has `IsTransient`, which reports whether trying again can help. A `*StatusError` reports the statuses httpclient's `Do` retries by default, which are those under [Retries](#retries) less 429: httpclient retries a 429 only through its rate-limit option, which honors `Retry-After`.
+
+## Kinds of errors
+
+`jellyapi.KindOf(err)` sorts every error jellyapi returns into one kind, for a caller that wants to know what to do next. Its `String()` is a word for a log field. When you need more than the kind, `errors.As` reaches the error's own type.
+
+| Kind | Word | The call failed because |
+| --- | --- | --- |
+| `KindOutcomeUnknown` | `outcome_unknown` | `RefreshItem` or `ReportMediaUpdated` got no clear answer, so the server may have taken it. Repeating either only does the work again |
+| `KindNotSent` | `not_sent` | `RefreshItem` or `ReportMediaUpdated` found no connection, so the server got nothing |
+| `KindCanceled` | `canceled` | you canceled it |
+| `KindNotAPI` | `not_api` | something else than Jellyfin answers at this address, such as a web page |
+| `KindRedirect` | `redirect` | the server redirects, as it does outside its base URL path |
+| `KindRefused` | `refused` | the server answered a status that no row below names |
+| `KindUnauthorized` | `unauthorized` | the server answered 401 |
+| `KindForbidden` | `forbidden` | the server answered 403 |
+| `KindRateLimited` | `rate_limited` | the server answered 429 |
+| `KindTransient` | `transient` | the server answered another status that a later call can get past, such as 503 |
+| `KindBadAnswer` | `bad_answer` | the answer is incomplete, damaged or over its size limit |
+| `KindNoAnswer` | `no_answer` | the server gave no whole answer: the connection failed or broke off, your proxy refused, or a deadline passed |
+| `KindUnknown` | `unknown` | of anything else, such as an argument jellyapi refused |
+
+A 404 is `refused`. Jellyfin puts no mark on it, so a proxy or a wrong address answers the same, and it is no reason to delete anything. `errors.Is(err, jellyapi.ErrNotFound)` still finds it.
 
 ## Retries
 
