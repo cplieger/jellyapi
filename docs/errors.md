@@ -16,7 +16,7 @@ This page lists the errors jellyapi returns and when it retries a request, for d
 - A 200 that jellyapi cannot use is an `*UnusableAnswerError` naming its `Reason`, an `UnusableReason`. Log `Reason.String()`, a word such as `not_json`, because a JSON log handler writes the bare value as a number. A wrong base URL or a proxy answers most of them. An HTML page, an empty body, a server-info answer with no id and a library with no folder list are examples.
 - An answer over the body cap is a `*ResponseTooLargeError`.
 - An item listing holding fewer items than its record count, or a name search that reached the 100-candidate limit, is a `*ShortAnswerError`. It is returned beside the items read, and an item missing from them is not known to be absent.
-- A base URL, key, id, name, kind or update refused before anything is sent is a `*ConfigError`. When `New` refused it, `errors.Is(err, jellyapi.ErrConfig)` is true too.
+- A base URL, key, id, name, kind or update refused before anything is sent is a `*ConfigError`. When `New` refused it, `errors.Is(err, jellyapi.ErrConfig)` is true too. For a wrong address it holds an `*httpclient.BaseURLError`, whose `Reason` is one word, such as `user_info` or `port`.
 - Every error type has `IsTransient`, which reports whether trying again can help. A `*StatusError` reports the statuses httpclient's `Do` retries by default, which are those under [Retries](#retries) less 429: httpclient retries a 429 only through its rate-limit option, which honors `Retry-After`.
 
 ## Kinds of errors

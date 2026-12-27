@@ -55,6 +55,9 @@ func (e *StatusError) Error() string {
 	if text := http.StatusText(e.Code); text != "" {
 		msg += " " + text
 	}
+	if e.kind() == KindRedirect {
+		msg += ": the server sends you on to another address, which jellyapi does not follow; check the address, its path and any sign-in page in front of it"
+	}
 	return msg
 }
 
@@ -290,8 +293,13 @@ func (*ShortAnswerError) IsTransient() bool { return false }
 type ConfigError struct {
 	Input string
 	Rule  string
+	cause error
 	setup bool // refused by New
 }
+
+// Unwrap is the *[httpclient.BaseURLError] of an address New refused, whose Reason is one
+// word, and nil for any other input.
+func (e *ConfigError) Unwrap() error { return e.cause }
 
 // Is matches [ErrConfig] when New refused the input.
 func (e *ConfigError) Is(target error) bool { return e.setup && target == ErrConfig }
