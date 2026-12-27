@@ -201,7 +201,7 @@ const (
 	// type, a non-folder item lacking its path, or one whose media sources or
 	// streams lack the fields they are read by.
 	ReasonIncompleteItem
-	// ReasonUnaskedItem is an item whose id was not asked for, or one sent
+	// ReasonUnaskedItem is an item whose id or type was not asked for, or one sent
 	// twice.
 	ReasonUnaskedItem
 )
@@ -232,8 +232,9 @@ func (r Reason) String() string {
 	return "the answer is unusable"
 }
 
-// UnusableAnswerError is a 200 that no Jellyfin server writes for the route:
-// what a wrong base URL, a non-Jellyfin origin or a proxy answers.
+// UnusableAnswerError is a 200 this library cannot use: what a wrong base URL, a
+// non-Jellyfin origin or a proxy answers, or a listing that does not hold what was
+// asked for.
 type UnusableAnswerError struct {
 	Method string
 	// Path is the route the call sent, which never holds the API key.

@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000400&IncludeItemTypes=Movie&Fields=Path&IsMissing=false: the Movie items under the library of items-under-library-in-a-collection, asked without CollapseBoxSetItems, with an administrator API key: the collection stands in for its two films",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Gamma Film (2003)\",\"ServerId\":\"00000000000000000000000000000401\",\"Id\":\"00000000000000000000000000000406\",\"Container\":\"mkv\",\"Path\":\"/media/movies/Gamma Film (2003)/Gamma Film (2003).mkv\",\"ChannelId\":null,\"RunTimeTicks\":50230000,\"ProductionYear\":2003,\"IsFolder\":false,\"Type\":\"Movie\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000407\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000407\":\"W~K_IAD@X4KVbpHxt6nPetSvf6aOn%nOoJjHa|XSs;W;k8o0bGfk\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"},{\"Name\":\"The Pair\",\"ServerId\":\"00000000000000000000000000000401\",\"Id\":\"00000000000000000000000000000408\",\"Path\":\"/config/data/collections/The Pair [boxset]\",\"ChannelId\":null,\"ProductionYear\":2001,\"IsFolder\":true,\"Type\":\"BoxSet\",\"DisplayOrder\":\"PremiereDate\",\"ImageTags\":{},\"BackdropImageTags\":[],\"ImageBlurHashes\":{},\"LocationType\":\"FileSystem\",\"MediaType\":\"Unknown\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"
+}

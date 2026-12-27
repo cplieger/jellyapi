@@ -198,13 +198,14 @@ func (c *Client) ItemsByName(ctx context.Context, libraryID, name string, kinds 
 		return nil, err
 	}
 	query := "Recursive=true&ParentId=" + libraryID + "&SearchTerm=" + queryEscape(name) +
-		"&IncludeItemTypes=" + types + "&Fields=Path"
-	return c.items(ctx, itemsRead{query: query, search: true})
+		"&IncludeItemTypes=" + strings.Join(types, ",") + "&Fields=Path"
+	return c.items(ctx, itemsRead{query: query, kinds: types, search: true})
 }
 
 // ItemsUnder lists every item of kinds, all five Kind constants when none,
 // anywhere under parentID: a library's id ([Library.ItemID]) or a series' id,
-// which reaches its episodes without their titles. A virtual item, such as a
+// which reaches its episodes without their titles. A film or series in a
+// collection is listed like any other. A virtual item, such as a
 // missing episode with no file, is left out. A short answer is a
 // *[ShortAnswerError], no count an *[UnusableAnswerError], an empty non-nil
 // slice a counted zero, an unknown parent [ErrRejected] and a bad argument a
@@ -218,29 +219,29 @@ func (c *Client) ItemsUnder(ctx context.Context, parentID string, kinds ...ItemK
 	if err != nil {
 		return nil, err
 	}
-	query := "Recursive=true&ParentId=" + parentID + "&IncludeItemTypes=" + types + "&Fields=Path"
-	return c.items(ctx, itemsRead{query: query})
+	query := "Recursive=true&ParentId=" + parentID + "&IncludeItemTypes=" + strings.Join(types, ",") + "&Fields=Path"
+	return c.items(ctx, itemsRead{query: query, kinds: types})
 }
 
 // isLetterOrDigit matches GetCleanValue's \p{L} and \p{N}; a combining mark,
 // which Jellyfin strips first, is neither.
 func isLetterOrDigit(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 
-// includeTypes renders kinds as the IncludeItemTypes list, each kind once.
-func includeTypes(kinds []ItemKind) (string, error) {
+// includeTypes is the IncludeItemTypes list for kinds, each kind once.
+func includeTypes(kinds []ItemKind) ([]string, error) {
 	if len(kinds) == 0 {
 		kinds = videoKinds
 	}
 	names := make([]string, 0, len(kinds))
 	for _, k := range kinds {
 		if !slices.Contains(videoKinds, k) {
-			return "", &ConfigError{Input: "item kind", Rule: "it is not Movie, Series, Season, Episode or Video"}
+			return nil, &ConfigError{Input: "item kind", Rule: "it is not Movie, Series, Season, Episode or Video"}
 		}
 		if !slices.Contains(names, string(k)) {
 			names = append(names, string(k))
 		}
 	}
-	return strings.Join(names, ","), nil
+	return names, nil
 }
 
 // ItemsByID reads the items with ids, each once, with their media sources and
@@ -280,6 +281,7 @@ const searchCandidateCap = 100
 // itemsRead is one GET /Items read.
 type itemsRead struct {
 	asked   map[string]bool // when non-nil, the only ids the answer may hold
+	kinds   []string        // when non-nil, the only types the answer may hold
 	query   string
 	sources bool
 	search  bool
@@ -291,7 +293,12 @@ func (c *Client) items(ctx context.Context, r itemsRead) ([]Item, error) {
 	// episode a metadata plugin adds, whose lack of a file would make item
 	// refuse the whole answer:
 	// https://github.com/jellyfin/jellyfin/blob/v12.4/Jellyfin.Server.Implementations/Item/BaseItemRepository.TranslateQuery.cs#L1005
-	ep := endpoint{route: itemsRoute, query: r.query + "&IsMissing=false"}
+	//
+	// CollapseBoxSetItems=false keeps the films and series of a collection. Without it
+	// 12.4 answers the BoxSet in their place, and counts that: to an API key always, to a
+	// user when the server groups films or shows into collections:
+	// https://github.com/jellyfin/jellyfin/blob/v12.4/MediaBrowser.Controller/Entities/Folder.cs#L1303
+	ep := endpoint{route: itemsRoute, query: r.query + "&IsMissing=false&CollapseBoxSetItems=false"}
 	var wire *wireItems
 	if err := c.do(ctx, http.MethodGet, ep, nil, isOK, &wire); err != nil {
 		return nil, err
@@ -321,7 +328,7 @@ func (c *Client) items(ctx context.Context, r itemsRead) ([]Item, error) {
 }
 
 // decode turns the answer's rows into items, or names the Reason one is
-// unusable: incomplete, unasked or sent twice.
+// unusable: incomplete, of an id or a type nobody asked for, or sent twice.
 func (r itemsRead) decode(rows []*wireItem) ([]Item, Reason) {
 	items := make([]Item, 0, len(rows))
 	seen := make(map[string]bool, len(rows))
@@ -330,7 +337,7 @@ func (r itemsRead) decode(rows []*wireItem) ([]Item, Reason) {
 		if !ok {
 			return nil, ReasonIncompleteItem
 		}
-		if seen[it.ID] || (r.asked != nil && !r.asked[it.ID]) {
+		if seen[it.ID] || (r.asked != nil && !r.asked[it.ID]) || (r.kinds != nil && !slices.Contains(r.kinds, string(it.Kind))) {
 			return nil, ReasonUnaskedItem
 		}
 		seen[it.ID] = true
