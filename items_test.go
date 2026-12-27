@@ -41,6 +41,8 @@ const (
 	alphaFilmID  = "00000000000000000000000000000402"
 	betaFilmID   = "00000000000000000000000000000404"
 	gammaFilmID  = "00000000000000000000000000000406"
+	mixLib       = "00000000000000000000000000000500"
+	mixID        = "00000000000000000000000000000508"
 	twoVersionID = "000000000000000000000000000003b6"
 )
 
@@ -333,6 +335,15 @@ func TestItemsUnder(t *testing.T) {
 			{alphaFilmID, "Alpha Film (2001)", KindMovie, "/media/movies/Alpha Film (2001)/Alpha Film (2001).mkv"},
 			{betaFilmID, "Beta Film (2002)", KindMovie, "/media/movies/Beta Film (2002)/Beta Film (2002).mkv"},
 			{gammaFilmID, "Gamma Film (2003)", KindMovie, "/media/movies/Gamma Film (2003)/Gamma Film (2003).mkv"},
+		}},
+		{"items-under-library-all-kinds-in-a-collection", mixLib, "Movie,Episode,Series,Season,Video", nil, []hit{
+			{"00000000000000000000000000000502", "Alpha Film (2001)", KindMovie, "/media/movies/Alpha Film (2001)/Alpha Film (2001).mkv"},
+			{"00000000000000000000000000000504", "Beta Film (2002)", KindMovie, "/media/movies/Beta Film (2002)/Beta Film (2002).mkv"},
+			{"00000000000000000000000000000506", "Gamma Film (2003)", KindMovie, "/media/movies/Gamma Film (2003)/Gamma Film (2003).mkv"},
+		}},
+		{"items-under-collection", mixID, "Movie", []ItemKind{KindMovie}, []hit{
+			{"00000000000000000000000000000502", "Alpha Film (2001)", KindMovie, "/media/movies/Alpha Film (2001)/Alpha Film (2001).mkv"},
+			{"00000000000000000000000000000506", "Gamma Film (2003)", KindMovie, "/media/movies/Gamma Film (2003)/Gamma Film (2003).mkv"},
 		}},
 		{"items-under-non-admin", flatShowID, "Episode", []ItemKind{KindEpisode, KindEpisode}, []hit{flatEp1, flatEp2}},
 	}

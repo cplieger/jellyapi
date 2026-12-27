@@ -1,0 +1,10 @@
+{
+ "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000508&IncludeItemTypes=Movie&Fields=Path&IsMissing=false&CollapseBoxSetItems=false: the Movie items under a collection of two films and a series, with an administrator API key",
+ "jellyfin": "12.4.0",
+ "status": 200,
+ "headers": {
+  "Content-Type": "application/json; charset=utf-8",
+  "Server": "Kestrel"
+ },
+ "body": "{\"Items\":[{\"Name\":\"Alpha Film (2001)\",\"ServerId\":\"00000000000000000000000000000501\",\"Id\":\"00000000000000000000000000000502\",\"Container\":\"mkv\",\"Path\":\"/media/movies/Alpha Film (2001)/Alpha Film (2001).mkv\",\"ChannelId\":null,\"RunTimeTicks\":50230000,\"ProductionYear\":2001,\"IsFolder\":false,\"Type\":\"Movie\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000503\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000503\":\"W~K_IAD@X4KVbpHxt6nPetSvf6aOn%nOoJjHa|XSs;W;k8o0bGfk\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"},{\"Name\":\"Gamma Film (2003)\",\"ServerId\":\"00000000000000000000000000000501\",\"Id\":\"00000000000000000000000000000506\",\"Container\":\"mkv\",\"Path\":\"/media/movies/Gamma Film (2003)/Gamma Film (2003).mkv\",\"ChannelId\":null,\"RunTimeTicks\":50230000,\"ProductionYear\":2003,\"IsFolder\":false,\"Type\":\"Movie\",\"VideoType\":\"VideoFile\",\"ImageTags\":{\"Primary\":\"00000000000000000000000000000507\"},\"BackdropImageTags\":[],\"ImageBlurHashes\":{\"Primary\":{\"00000000000000000000000000000507\":\"W~K_IAD@X4KVbpHxt6nPetSvf6aOn%nOoJjHa|XSs;W;k8o0bGfk\"}},\"LocationType\":\"FileSystem\",\"MediaType\":\"Video\"}],\"TotalRecordCount\":2,\"StartIndex\":0}"
+}

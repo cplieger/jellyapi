@@ -2,9 +2,9 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
-## A listing holds the films and series of a collection
+## A library's listing holds the films and series of a collection
 
-- **If you list films or series with `ItemsUnder` and an API key**, list them again after the upgrade. Until now Jellyfin put a collection in place of the films or series in it, so they were missing without an error. Searches with `ItemsByName` and listings of episodes were complete.
+- **If you keep the result of `ItemsUnder` for films or series**, and ask with an API key, list the library again after the upgrade. Until now Jellyfin put a collection in place of the films or series in it, so they were missing without an error. Searches with `ItemsByName` and listings of episodes were not affected.
 - An answer that holds an item of a type you did not ask for is now an `*UnusableAnswerError` with `ReasonUnaskedItem`.
 
 ## A TransportError answers as httpclient reads its failure
