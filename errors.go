@@ -18,10 +18,14 @@ var (
 	// A wrong base URL path answers this way only from a server with no base
 	// URL setting; one with the setting redirects a path outside it, which is
 	// a *StatusError with a 3xx Code.
-	ErrNotFound = errors.New("jellyfin does not serve this route or holds no such item")
+	ErrNotFound = errors.New("jellyapi: the server does not serve this route or holds no such item")
 	// ErrRejected is a 4xx other than 401, 403 and 404: the server refused the
 	// request itself.
-	ErrRejected = errors.New("jellyfin rejected the request")
+	ErrRejected = errors.New("jellyapi: the server rejected the request")
+	// ErrConfig is what every refusal of [New] matches: the program or its
+	// settings gave it something no client can be built from. The *ConfigError
+	// names the input.
+	ErrConfig = errors.New("jellyapi: invalid configuration")
 )
 
 var (
@@ -47,7 +51,7 @@ type StatusError struct {
 // Error renders the code and Go's text for it, never the reason phrase the
 // answering server wrote.
 func (e *StatusError) Error() string {
-	msg := "jellyfin " + e.Method + " " + e.Path + ": " + strconv.Itoa(e.Code)
+	msg := "jellyapi: " + e.Method + " " + e.Path + ": " + strconv.Itoa(e.Code)
 	if text := http.StatusText(e.Code); text != "" {
 		msg += " " + text
 	}
@@ -123,7 +127,7 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 }
 
 func (e *TransportError) Error() string {
-	msg := fmt.Sprintf("jellyfin %s %s: request failed: %s", e.Method, e.Path, e.Cause)
+	msg := fmt.Sprintf("jellyapi: %s %s: request failed: %s", e.Method, e.Path, e.Cause)
 	for i, m := range e.matched {
 		if m {
 			return msg + ": " + transportEnds[i].Error()
@@ -165,7 +169,7 @@ type ResponseTooLargeError struct {
 }
 
 func (e *ResponseTooLargeError) Error() string {
-	return fmt.Sprintf("jellyfin %s %s: response exceeds %d-byte limit", e.Method, e.Path, e.Limit)
+	return fmt.Sprintf("jellyapi: %s %s: response exceeds %d-byte limit", e.Method, e.Path, e.Limit)
 }
 
 // IsTransient is false: the server writes the same answer again.
@@ -180,8 +184,8 @@ const (
 	ReasonEmpty UnusableReason = iota + 1
 	// ReasonTrailingData is a body holding data after its JSON value.
 	ReasonTrailingData
-	// ReasonNotJSON is a body that is not the JSON the route answers: an HTML
-	// page, a value cut short, or a value of another shape.
+	// ReasonNotJSON is a body that is not the JSON the route answers: an HTML page, or a
+	// value of another shape, such as a list in place of an object.
 	ReasonNotJSON
 	// ReasonIncompleteIdentity is a server-info answer lacking the server's
 	// id, name or version.
@@ -205,6 +209,9 @@ const (
 	// ReasonUnaskedItem is an item whose id or type was not asked for, or one sent
 	// twice.
 	ReasonUnaskedItem
+	// ReasonDamaged is the JSON the route answers, broken off or with a field of another
+	// type.
+	ReasonDamaged
 )
 
 var unusableWords = [...]struct{ word, text string }{
@@ -218,6 +225,7 @@ var unusableWords = [...]struct{ word, text string }{
 	ReasonCountMismatch:      {"count_mismatch", "the item listing's count disagrees with its items"},
 	ReasonIncompleteItem:     {"incomplete_item", "an item lacks a field it is read by"},
 	ReasonUnaskedItem:        {"unasked_item", "the answer holds an item that was not asked for"},
+	ReasonDamaged:            {"damaged", "the JSON breaks off or holds a field of another type"},
 }
 
 func (r UnusableReason) known() bool { return r > 0 && int(r) < len(unusableWords) }
@@ -241,7 +249,7 @@ type UnusableAnswerError struct {
 }
 
 func (e *UnusableAnswerError) Error() string {
-	msg := "jellyfin " + e.Method + " " + e.Path + ": unusable answer"
+	msg := "jellyapi: " + e.Method + " " + e.Path + ": unusable answer"
 	if e.Reason.known() {
 		msg += ": " + unusableWords[e.Reason].text
 	}
@@ -267,9 +275,9 @@ type ShortAnswerError struct {
 
 func (e *ShortAnswerError) Error() string {
 	if e.Capped {
-		return fmt.Sprintf("jellyfin %s %s: short answer: the search stopped at %d candidates", e.Method, e.Path, e.Total)
+		return fmt.Sprintf("jellyapi: %s %s: short answer: the search stopped at %d candidates", e.Method, e.Path, e.Total)
 	}
-	return fmt.Sprintf("jellyfin %s %s: short answer: %d of %d items", e.Method, e.Path, e.Read, e.Total)
+	return fmt.Sprintf("jellyapi: %s %s: short answer: %d of %d items", e.Method, e.Path, e.Read, e.Total)
 }
 
 // IsTransient is false: both recorded causes, a row limit and the search's
@@ -282,7 +290,11 @@ func (*ShortAnswerError) IsTransient() bool { return false }
 type ConfigError struct {
 	Input string
 	Rule  string
+	setup bool // refused by New
 }
+
+// Is matches [ErrConfig] when New refused the input.
+func (e *ConfigError) Is(target error) bool { return e.setup && target == ErrConfig }
 
 func (e *ConfigError) Error() string {
 	return "jellyapi: invalid " + e.Input + ": " + e.Rule

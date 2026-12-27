@@ -417,7 +417,7 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 			if got := httpclient.CauseOf(err); tc.attempt && got != httpclient.CauseTimeout {
 				t.Errorf("CauseOf = %v, want timeout", got)
 			}
-			want := "jellyfin GET /System/Info: request failed: " + tc.cause.String()
+			want := "jellyapi: GET /System/Info: request failed: " + tc.cause.String()
 			if tc.ended != nil {
 				want += ": " + tc.ended.Error()
 			}
@@ -737,7 +737,7 @@ func TestStatusErrorRendersNoServerText(t *testing.T) {
 	if !errors.Is(err, httpclient.ErrServerError) {
 		t.Fatalf("err = %v, want httpclient.ErrServerError", err)
 	}
-	if want := "jellyfin GET /System/Info: 503 Service Unavailable"; err.Error() != want {
+	if want := "jellyapi: GET /System/Info: 503 Service Unavailable"; err.Error() != want {
 		t.Errorf("Error() = %q, want %q", err, want)
 	}
 }
@@ -749,6 +749,7 @@ func TestUnusableReasonWords(t *testing.T) {
 		ReasonEmpty:              {"empty", ": the body carries no JSON value"},
 		ReasonTrailingData:       {"trailing_data", ": the body carries data after its JSON value"},
 		ReasonNotJSON:            {"not_json", ": the body is not the JSON this route answers"},
+		ReasonDamaged:            {"damaged", ": the JSON breaks off or holds a field of another type"},
 		ReasonIncompleteIdentity: {"incomplete_identity", ": the answer lacks the server's id, name or version"},
 		ReasonNotList:            {"not_list", ": the answer's list is null or missing"},
 		ReasonIncompleteLibrary:  {"incomplete_library", ": a library lacks its name, id or folder list, or holds an empty folder path"},
@@ -757,13 +758,13 @@ func TestUnusableReasonWords(t *testing.T) {
 		ReasonIncompleteItem:     {"incomplete_item", ": an item lacks a field it is read by"},
 		ReasonUnaskedItem:        {"unasked_item", ": the answer holds an item that was not asked for"},
 		0:                        {"UnusableReason(0)", ""},
-		ReasonUnaskedItem + 1:    {"UnusableReason(11)", ""},
+		ReasonDamaged + 1:        {"UnusableReason(12)", ""},
 	} {
 		if got := r.String(); got != want[0] {
 			t.Errorf("UnusableReason(%d).String() = %q, want %q", int(r), got, want[0])
 		}
 		err := &UnusableAnswerError{Method: http.MethodGet, Path: "/Items", Reason: r}
-		if got := err.Error(); got != "jellyfin GET /Items: unusable answer"+want[1] {
+		if got := err.Error(); got != "jellyapi: GET /Items: unusable answer"+want[1] {
 			t.Errorf("Error() = %q, want it to end %q", got, want[1])
 		}
 	}
@@ -774,8 +775,8 @@ func TestShortAnswerErrorText(t *testing.T) {
 		err  *ShortAnswerError
 		want string
 	}{
-		{&ShortAnswerError{Method: "GET", Path: "/Items", Read: 1, Total: 2}, "jellyfin GET /Items: short answer: 1 of 2 items"},
-		{&ShortAnswerError{Method: "GET", Path: "/Items", Read: 100, Total: 100, Capped: true}, "jellyfin GET /Items: short answer: the search stopped at 100 candidates"},
+		{&ShortAnswerError{Method: "GET", Path: "/Items", Read: 1, Total: 2}, "jellyapi: GET /Items: short answer: 1 of 2 items"},
+		{&ShortAnswerError{Method: "GET", Path: "/Items", Read: 100, Total: 100, Capped: true}, "jellyapi: GET /Items: short answer: the search stopped at 100 candidates"},
 	}
 	for _, tc := range cases {
 		if got := tc.err.Error(); got != tc.want {

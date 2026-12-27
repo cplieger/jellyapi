@@ -79,6 +79,7 @@ client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithPr
 - `Identity`, `Libraries`, `ItemsByName`, `ItemsUnder` and `ItemsByID` read from the server. `ReportMediaUpdated` and `RefreshItem` write to it.
 - `ItemKind` names the video kinds the searches take: `KindMovie`, `KindSeries`, `KindSeason`, `KindEpisode` and `KindVideo`.
 - A refused answer is a `*StatusError`. `errors.Is(err, target)` matches it to httpclient's `ErrUnauthorized`, `ErrForbidden`, `ErrRateLimited` and `ErrServerError` as it matches httpclient's own error, and to jellyapi's `ErrNotFound` (404) and `ErrRejected` (any other 4xx except 401 and 403).
+- `jellyapi.KindOf(err)` sorts every error into one kind with a word for your log, such as `not_api` or `no_answer` ([Kinds of errors](docs/errors.md#kinds-of-errors)).
 - The other errors are `*TransportError`, `*UnusableAnswerError`, `*ResponseTooLargeError`, `*ShortAnswerError` and `*ConfigError`. Each error type has `IsTransient`, which reports whether trying again can help.
 
 [Errors and retries](docs/errors.md) says when each error is returned, which reads are retried and how often. The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/jellyapi).
