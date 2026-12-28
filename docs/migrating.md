@@ -2,6 +2,12 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## A proxy function sees where a request goes and nothing else
+
+- **If the function you pass to `WithProxy` reads the path, the query or a header**, put what it needs into the context of the call. It gets the method, the context, the scheme and the host. `httpclient.ProxyFunc`, `http.ProxyURL` and `http.ProxyFromEnvironment` need no change.
+
+A write whose context had ended before it was sent is `not_sent` now. It was `outcome_unknown`.
+
 ## A write counts as not sent only when that is proven
 
 - **If you pass a client whose `Transport` is a type of your own**, one for logs or traces for example, put `httpclient.WitnessSend` around the `*http.Transport` inside it. Without it, a write that found no connection now says `outcome_unknown`, because nothing shows what your type did with the request.
