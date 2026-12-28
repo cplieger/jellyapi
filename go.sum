@@ -1,3 +1,5 @@
+github.com/cplieger/go/apptest v1.0.0-dev.27 h1:++0X+wOcD31GyDvijV2CVCrgh4xJFJ57hZfG8dCqdwY=
+github.com/cplieger/go/apptest v1.0.0-dev.27/go.mod h1:KkVUOocFNAgd3uFI6yV8gWGeINyGF4a/cgl3I+/mtPg=
 github.com/cplieger/go/filesafe v1.3.0-dev.20 h1:96cJDqoXESVmwk2xTP+HLYn78tAg+BDI7WSCpn6KFMo=
 github.com/cplieger/go/filesafe v1.3.0-dev.20/go.mod h1:mBUmKnS8ppoHjE3nfEz2GW7AGfbzG0j9dombWfLbaZU=
 github.com/cplieger/go/httpclient/v2 v2.0.0-dev.40 h1:aHlu2GCDc5QJSvIyhGRi/caagFSw7GPCPg60G5ydgZw=

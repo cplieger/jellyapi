@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -24,6 +25,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/go/apptest/fixtures"
 	"github.com/cplieger/go/httpclient/v2"
 	"github.com/cplieger/go/httpclient/v2/certtest"
 	"github.com/cplieger/go/masked"
@@ -157,6 +159,36 @@ func TestStatusClasses(t *testing.T) {
 	}
 }
 
+// The first and the last printable byte are part of a key.
+func TestNewAcceptsAnyPrintableKey(t *testing.T) {
+	if _, err := New("http://jellyfin", masked.NewSecret("!key~")); err != nil {
+		t.Errorf("New = %v, want no error", err)
+	}
+}
+
+func TestMaxBodyBytesAtItsEnds(t *testing.T) {
+	r := replayAnswer(t, "system-info")
+	for name, n := range map[string]int64{"0 keeps the default": 0, "the largest number": math.MaxInt64} {
+		if _, err := newTestClient(t, r.srv.URL, WithMaxBodyBytes(n)).Identity(t.Context()); err != nil {
+			t.Errorf("%s: %v, want the answer", name, err)
+		}
+	}
+}
+
+func TestACallWithoutADeadlineEndsAfter30Seconds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		silent := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		})
+		start := time.Now()
+		_, err := newTestClient(t, "http://jellyfin", WithHTTPClient(&http.Client{Transport: silent})).Identity(t.Context())
+		if took := time.Since(start); err == nil || took != 30*time.Second {
+			t.Errorf("Identity = %v after %v, want an error after 30 s", err, took)
+		}
+	})
+}
+
 func TestReadsAreRetried(t *testing.T) {
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -164,7 +196,7 @@ func TestReadsAreRetried(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		_, _ = w.Write([]byte(loadAnswer(t, "system-info").Body))
+		_, _ = w.Write(loadAnswer(t, "system-info").Body)
 	}))
 	t.Cleanup(srv.Close)
 	if _, err := newTestClient(t, srv.URL).Identity(t.Context()); err != nil {
@@ -214,7 +246,7 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 }
 
 func TestBodyShapes(t *testing.T) {
-	info := loadAnswer(t, "system-info").Body
+	info := string(loadAnswer(t, "system-info").Body)
 	cases := []struct {
 		name   string
 		body   string
@@ -234,7 +266,7 @@ func TestBodyShapes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newReplay(t, recordedAnswer{Status: 200, Body: tc.body})
+			r := newReplay(t, answerOf(tc.body))
 			var opts []Option
 			if tc.maxLen > 0 {
 				opts = append(opts, WithMaxBodyBytes(tc.maxLen))
@@ -256,8 +288,8 @@ func TestBodyShapes(t *testing.T) {
 }
 
 func TestBodyAtCapDecodes(t *testing.T) {
-	info := loadAnswer(t, "system-info").Body
-	r := newReplay(t, recordedAnswer{Status: 200, Body: info})
+	info := string(loadAnswer(t, "system-info").Body)
+	r := newReplay(t, answerOf(info))
 	if _, err := newTestClient(t, r.srv.URL, WithMaxBodyBytes(int64(len(info)))).Identity(t.Context()); err != nil {
 		t.Errorf("a body exactly at the cap: %v", err)
 	}
@@ -308,7 +340,7 @@ func TestIdentityRefusesIncompleteAnswer(t *testing.T) {
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
-			r := newReplay(t, recordedAnswer{Status: 200, Body: body})
+			r := newReplay(t, answerOf(body))
 			got, err := newTestClient(t, r.srv.URL).Identity(t.Context())
 			ua, ok := errors.AsType[*UnusableAnswerError](err)
 			if !ok || ua.Reason != ReasonIncompleteIdentity {
@@ -382,7 +414,7 @@ func TestLibrariesShapes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newReplay(t, recordedAnswer{Status: 200, Body: tc.body})
+			r := newReplay(t, answerOf(tc.body))
 			got, err := newTestClient(t, r.srv.URL).Libraries(t.Context())
 			ua, ok := errors.AsType[*UnusableAnswerError](err)
 			if !ok || ua.Reason != tc.reason {
@@ -431,11 +463,7 @@ func TestReportMediaUpdatedSendsContentType(t *testing.T) {
 		if r.Header.Get("Content-Type") != "application/json" {
 			a = refused
 		}
-		for k, v := range a.Headers {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(a.Status)
-		_, _ = io.WriteString(w, a.Body)
+		writeAnswer(w, a)
 	}))
 	t.Cleanup(srv.Close)
 	err := newTestClient(t, srv.URL).ReportMediaUpdated(t.Context(), []MediaUpdate{{Path: "/media/movies", Type: UpdateCreated}})
@@ -501,7 +529,7 @@ func TestReportMediaUpdatedIsNotRetried(t *testing.T) {
 }
 
 func TestBodyCutAfterValueIsATransportError(t *testing.T) {
-	info := loadAnswer(t, "system-info").Body
+	info := string(loadAnswer(t, "system-info").Body)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(info)+10))
 		_, _ = io.WriteString(w, info+" ")
@@ -521,7 +549,7 @@ func TestWithObserver(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		_, _ = w.Write([]byte(loadAnswer(t, "system-info").Body))
+		_, _ = w.Write(loadAnswer(t, "system-info").Body)
 	}))
 	t.Cleanup(srv.Close)
 	type try struct {
@@ -674,7 +702,7 @@ func TestWithBaseDelayIgnoresNonPositive(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		_, _ = w.Write([]byte(loadAnswer(t, "system-info").Body))
+		_, _ = w.Write(loadAnswer(t, "system-info").Body)
 	}))
 	t.Cleanup(srv.Close)
 	start := time.Now()
@@ -727,7 +755,7 @@ func TestWithHTTPClientRefusesRedirects(t *testing.T) {
 }
 
 func TestWritesRefuseAnOtherSuccess(t *testing.T) {
-	page := recordedAnswer{Status: 200, Headers: map[string]string{"Content-Type": "text/html"}, Body: "<html>sign in</html>"}
+	page := fixtures.Answer{Status: 200, Header: http.Header{"Content-Type": {"text/html"}}, Body: []byte("<html>sign in</html>")}
 	writes := map[string]func(*Client) error{
 		"RefreshItem": func(c *Client) error { return c.RefreshItem(t.Context(), movieID) },
 		"ReportMediaUpdated": func(c *Client) error {
@@ -783,11 +811,7 @@ func newTestProxy(t *testing.T) (*url.URL, func() []string) {
 		mu.Lock()
 		hosts = append(hosts, r.Host)
 		mu.Unlock()
-		for k, v := range a.Headers {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(a.Status)
-		_, _ = io.WriteString(w, a.Body)
+		writeAnswer(w, a)
 	}))
 	t.Cleanup(srv.Close)
 	u, err := url.Parse(srv.URL)

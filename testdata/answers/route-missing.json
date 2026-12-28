@@ -1,9 +1,11 @@
 {
- "request": "GET /This/Route/Does/Not/Exist with an administrator API key",
- "jellyfin": "12.4.0",
- "status": 404,
- "headers": {
-  "Server": "Kestrel"
- },
- "body": ""
+  "source": "Jellyfin 12.4.0",
+  "read": "2026-12-07",
+  "request": "GET /This/Route/Does/Not/Exist with an administrator API key",
+  "status": 404,
+  "headers": {
+    "Server": [
+      "Kestrel"
+    ]
+  }
 }

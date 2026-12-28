@@ -1,9 +1,11 @@
 {
- "request": "GET /Items?Ids=<250 ids>&Fields=MediaStreams,MediaSources,Path&IsMissing=false&CollapseBoxSetItems=false, 8,340 bytes, with an administrator API key; the same with 245 ids, 8,175 bytes, was answered",
- "jellyfin": "12.4.0",
- "status": 414,
- "headers": {
-  "Server": "Kestrel"
- },
- "body": ""
+  "source": "Jellyfin 12.4.0",
+  "read": "2026-12-27",
+  "request": "GET /Items?Ids=<250 ids>&Fields=MediaStreams,MediaSources,Path&IsMissing=false&CollapseBoxSetItems=false, 8,340 bytes, with an administrator API key; the same with 245 ids, 8,175 bytes, was answered",
+  "status": 414,
+  "headers": {
+    "Server": [
+      "Kestrel"
+    ]
+  }
 }

@@ -85,7 +85,7 @@ func bodyServer(t *testing.T, body string, declared int) string {
 }
 
 func TestNoErrorRendersTheKey(t *testing.T) {
-	info := loadAnswer(t, "system-info").Body
+	info := string(loadAnswer(t, "system-info").Body)
 	closed := closedAddr(t)
 	identity := func(base string, opts ...Option) func(*testing.T) ([]string, error) {
 		return func(t *testing.T) ([]string, error) {
