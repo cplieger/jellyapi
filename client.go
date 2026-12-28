@@ -65,7 +65,7 @@ type options struct {
 // copy refuses every redirect. Passing it with [WithCACertPEM] or a non-nil
 // [WithProxy] is an error at construction. The client's Timeout bounds each call. Behind a
 // Transport that is no *http.Transport, a write is [KindNotSent] only if that one sends
-// through [httpclient.WitnessSend].
+// through [httpclient.WitnessSend], or if its context ended before the Transport was asked.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(o *options) { o.httpClient = hc }
 }
@@ -80,9 +80,10 @@ func WithCACertPEM(pem []byte) Option {
 }
 
 // WithProxy sends the built-in transport's requests through the proxy fn
-// names, asked before each request; a nil URL dials direct. Without it, or
-// with a nil fn, the transport dials the server direct and reads no
-// environment. httpclient.ProxyFunc builds fn from proxy settings. A non-nil
+// names, asked before each request; a nil URL dials direct. fn is given a
+// request that holds the method, the context, the scheme and the host, and
+// nothing else. Without it, or with a nil fn, the transport dials the server
+// direct and reads no environment. httpclient.ProxyFunc builds fn from proxy settings. A non-nil
 // fn with [WithHTTPClient], whose client owns its transport, is an error at
 // construction.
 func WithProxy(fn func(*http.Request) (*url.URL, error)) Option {

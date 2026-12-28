@@ -337,11 +337,17 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 	passed := func(t *testing.T) context.Context {
 		return pastDeadline{t.Context(), time.Now().Add(-time.Millisecond)}
 	}
-	canceled := func(t *testing.T) context.Context {
+	var cancelCall context.CancelFunc
+	cancelable := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
+		t.Cleanup(cancel)
+		cancelCall = cancel
 		return ctx
 	}
+	cancelsThenCut := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		cancelCall()
+		return nil, io.ErrUnexpectedEOF
+	})
 	wrapped := fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
 	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
 	other := errors.New("no proxy available")
@@ -361,14 +367,15 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		}
 	}
 	deadline, cut := context.DeadlineExceeded, io.ErrUnexpectedEOF
-	cases := []struct {
+	type row struct {
 		ctx                           func(*testing.T) context.Context
 		ended                         error
 		name                          string
 		opts                          []Option
 		cause                         httpclient.Cause
 		attempt, transient, permanent bool
-	}{
+	}
+	cases := []row{
 		{nil, deadline, "the client's own timeout", []Option{WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})}, httpclient.CauseTimeout, true, true, false},
 		{nil, deadline, "an inner client's timeout beside another failure", via(timedOut(func(e error) error { return errors.Join(e, other) })), httpclient.CauseTimeout, false, true, false},
 		{nil, deadline, "another failure beside an inner client's timeout", via(timedOut(func(e error) error { return errors.Join(other, e) })), httpclient.CauseTimeout, false, true, false},
@@ -384,51 +391,61 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		{nil, deadline, "a transport's bare deadline beside a veto", via(fails(errors.Join(context.DeadlineExceeded, veto))), httpclient.CauseTimeout, false, false, false},
 		{nil, deadline, "a transport's bare deadline beside another failure", via(fails(errors.Join(context.DeadlineExceeded, errors.New("no proxy available")))), httpclient.CauseTimeout, false, false, false},
 		{nil, deadline, "a transport's veto over a bare deadline", via(fails(declining{context.DeadlineExceeded})), httpclient.CauseTimeout, false, false, false},
-		{callerDeadline, nil, "a timeout after the caller's deadline", via(late(wrapped)), httpclient.CauseTimeout, false, false, false},
 		{passed, deadline, "a deadline passed before its timer fired", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, false, false, false},
-		{callerDeadline, cut, "a cut transfer after the caller's deadline", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
 		{nil, cut, "a cut transfer", via(fails(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, true, false},
-		{canceled, cut, "a cut transfer after the caller canceled", via(fails(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
+		{cancelable, cut, "a cut transfer after the caller canceled", via(cancelsThenCut), httpclient.CauseReset, false, false, false},
 		{nil, context.Canceled, "a transport's cancellation", via(fails(context.Canceled)), httpclient.CauseUnknown, false, false, false},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx := t.Context()
-			if tc.ctx != nil {
-				ctx = tc.ctx(t)
+	// The transport has the call when the caller's deadline ends it.
+	bubbled := []row{
+		{callerDeadline, nil, "a timeout after the caller's deadline", via(late(wrapped)), httpclient.CauseTimeout, false, false, false},
+		{callerDeadline, cut, "a cut transfer after the caller's deadline", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
+	}
+	check := func(t *testing.T, tc *row) {
+		t.Helper()
+		ctx := t.Context()
+		if tc.ctx != nil {
+			ctx = tc.ctx(t)
+		}
+		_, err := newTestClient(t, srv.URL, tc.opts...).Identity(ctx)
+		te, ok := errors.AsType[*TransportError](err)
+		if !ok {
+			t.Fatalf("err = %v, want a *TransportError", err)
+		}
+		if te.Cause != tc.cause {
+			t.Errorf("Cause = %v, want %v", te.Cause, tc.cause)
+		}
+		if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
+			t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v", te.IsTransient(), httpclient.IsTransient(err), tc.transient)
+		}
+		if got := httpclient.IsAttemptTimeout(err); got != tc.attempt {
+			t.Errorf("IsAttemptTimeout = %v, want %v", got, tc.attempt)
+		}
+		if got := httpclient.IsPermanent(err); got != tc.permanent {
+			t.Errorf("IsPermanent = %v, want %v", got, tc.permanent)
+		}
+		if got := httpclient.CauseOf(err); tc.attempt && got != httpclient.CauseTimeout {
+			t.Errorf("CauseOf = %v, want timeout", got)
+		}
+		want := "jellyapi: GET /System/Info: request failed: " + tc.cause.String()
+		if tc.ended != nil {
+			want += ": " + tc.ended.Error()
+		}
+		if err.Error() != want {
+			t.Errorf("Error() = %q, want %q", err, want)
+		}
+		for _, s := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
+			if got := errors.Is(err, s); got != (s == tc.ended) {
+				t.Errorf("errors.Is(err, %v) = %v, want %v", s, got, s == tc.ended)
 			}
-			_, err := newTestClient(t, srv.URL, tc.opts...).Identity(ctx)
-			te, ok := errors.AsType[*TransportError](err)
-			if !ok {
-				t.Fatalf("err = %v, want a *TransportError", err)
-			}
-			if te.Cause != tc.cause {
-				t.Errorf("Cause = %v, want %v", te.Cause, tc.cause)
-			}
-			if te.IsTransient() != tc.transient || httpclient.IsTransient(err) != tc.transient {
-				t.Errorf("IsTransient() %v, httpclient.IsTransient %v, want %v", te.IsTransient(), httpclient.IsTransient(err), tc.transient)
-			}
-			if got := httpclient.IsAttemptTimeout(err); got != tc.attempt {
-				t.Errorf("IsAttemptTimeout = %v, want %v", got, tc.attempt)
-			}
-			if got := httpclient.IsPermanent(err); got != tc.permanent {
-				t.Errorf("IsPermanent = %v, want %v", got, tc.permanent)
-			}
-			if got := httpclient.CauseOf(err); tc.attempt && got != httpclient.CauseTimeout {
-				t.Errorf("CauseOf = %v, want timeout", got)
-			}
-			want := "jellyapi: GET /System/Info: request failed: " + tc.cause.String()
-			if tc.ended != nil {
-				want += ": " + tc.ended.Error()
-			}
-			if err.Error() != want {
-				t.Errorf("Error() = %q, want %q", err, want)
-			}
-			for _, s := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
-				if got := errors.Is(err, s); got != (s == tc.ended) {
-					t.Errorf("errors.Is(err, %v) = %v, want %v", s, got, s == tc.ended)
-				}
-			}
+		}
+	}
+	for i := range cases {
+		t.Run(cases[i].name, func(t *testing.T) { check(t, &cases[i]) })
+	}
+	for i := range bubbled {
+		t.Run(bubbled[i].name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { check(t, &bubbled[i]) })
 		})
 	}
 }
