@@ -26,7 +26,7 @@ This page lists the errors jellyapi returns and when it retries a request, for d
 | Kind | Word | The call failed because |
 | --- | --- | --- |
 | `KindOutcomeUnknown` | `outcome_unknown` | `RefreshItem` or `ReportMediaUpdated` got no clear answer, so the server may have taken it. Repeating either only does the work again |
-| `KindNotSent` | `not_sent` | `RefreshItem` or `ReportMediaUpdated` never left: your context had already ended when you called, no connection came about, the server's certificate was refused, or the connection closed before the request began. It is said only when it is proven. If the `Transport` of a client of your own is not an `*http.Transport`, a write counts as not sent only when yours sends through `httpclient.WitnessSend`. |
+| `KindNotSent` | `not_sent` | `RefreshItem` or `ReportMediaUpdated` never left: your context ended before jellyapi sent it, no connection came about, the server's certificate was refused, or the connection closed before the request began. It is said only when it is proven. If the `Transport` of a client of your own is not an `*http.Transport`, a write counts as not sent only when yours sends through `httpclient.WitnessSend`, or when your context ended before yours was asked. |
 | `KindCanceled` | `canceled` | you canceled it |
 | `KindNotAPI` | `not_api` | something else than Jellyfin answers at this address, such as a web page |
 | `KindRedirect` | `redirect` | the server redirects, as it does outside its base URL path |

@@ -65,7 +65,7 @@ type options struct {
 // copy refuses every redirect. Passing it with [WithCACertPEM] or a non-nil
 // [WithProxy] is an error at construction. The client's Timeout bounds each call. Behind a
 // Transport that is no *http.Transport, a write is [KindNotSent] only if that one sends
-// through [httpclient.WitnessSend].
+// through [httpclient.WitnessSend], or if its context ended before the Transport was asked.
 func WithHTTPClient(hc *http.Client) Option {
 	return func(o *options) { o.httpClient = hc }
 }
