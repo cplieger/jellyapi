@@ -40,6 +40,7 @@ type Client struct {
 	baseURL    *url.URL
 	authHeader masked.Secret
 	timeout    time.Duration
+	ownTimeout time.Duration // of a WithHTTPClient client: net/http tells its own timeout from the caller's deadline reliably only right over an *http.Transport
 	maxBody    int64
 }
 
@@ -62,7 +63,9 @@ type options struct {
 // transport: no retry, CA pinning or TLS policy is installed, and its
 // round-tripper may itself send a request again. The client is copied and the
 // copy refuses every redirect. Passing it with [WithCACertPEM] or a non-nil
-// [WithProxy] is an error at construction.
+// [WithProxy] is an error at construction. The client's Timeout bounds each call. Behind a
+// Transport that is no *http.Transport, a write is [KindNotSent] only if that one sends
+// through [httpclient.WitnessSend].
 func WithHTTPClient(hc *http.Client) Option {
 	return func(o *options) { o.httpClient = hc }
 }
@@ -178,8 +181,10 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 	}
 
 	var hc *http.Client
+	var ownTimeout time.Duration
 	if o.httpClient != nil {
 		cp := *o.httpClient
+		ownTimeout, cp.Timeout = cp.Timeout, 0
 		cp.CheckRedirect = httpclient.RefuseAllRedirects
 		cp.Transport = httpclient.WitnessSend(cmp.Or(cp.Transport, http.DefaultTransport))
 		hc = &cp
@@ -196,6 +201,7 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 		baseURL:    parsed,
 		authHeader: masked.NewSecret(`MediaBrowser Token="` + key.Reveal() + `"`),
 		timeout:    o.timeout,
+		ownTimeout: ownTimeout,
 		maxBody:    o.maxBody,
 	}, nil
 }
@@ -265,11 +271,16 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	caller := ctx
 	ctx, cancel := httpclient.ContextWithDefaultTimeout(ctx, c.timeout)
 	defer cancel()
+	if c.ownTimeout > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, c.ownTimeout)
+		defer stop()
+	}
 
 	route := ep.route
 	failed := func(err error) error {
 		alive := live(caller)
-		if alive && !live(ctx) && errors.Is(err, context.DeadlineExceeded) { // WithTimeout's budget ran out
+		if alive && !live(ctx) && errors.Is(err, context.DeadlineExceeded) { // WithTimeout's budget or the client's own ran out
 			err = httpclient.AttemptTimeout(err)
 		}
 		return newTransportError(method, route, err, alive)
