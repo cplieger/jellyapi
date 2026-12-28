@@ -337,12 +337,17 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 	passed := func(t *testing.T) context.Context {
 		return pastDeadline{t.Context(), time.Now().Add(-time.Millisecond)}
 	}
-	canceling := func(t *testing.T) context.Context {
+	var cancelCall context.CancelFunc
+	cancelable := func(t *testing.T) context.Context {
 		ctx, cancel := context.WithCancel(t.Context())
-		timer := time.AfterFunc(20*time.Millisecond, cancel)
-		t.Cleanup(func() { timer.Stop(); cancel() })
+		t.Cleanup(cancel)
+		cancelCall = cancel
 		return ctx
 	}
+	cancelsThenCut := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		cancelCall()
+		return nil, io.ErrUnexpectedEOF
+	})
 	wrapped := fmt.Errorf("proxy hop: %w", os.ErrDeadlineExceeded)
 	veto := &ConfigError{Input: "proxy", Rule: "declines a retry"}
 	other := errors.New("no proxy available")
@@ -389,7 +394,7 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		{passed, deadline, "a deadline passed before its timer fired", via(fails(context.DeadlineExceeded)), httpclient.CauseTimeout, false, false, false},
 		{callerDeadline, cut, "a cut transfer after the caller's deadline", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
 		{nil, cut, "a cut transfer", via(fails(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, true, false},
-		{canceling, cut, "a cut transfer after the caller canceled", via(late(io.ErrUnexpectedEOF)), httpclient.CauseReset, false, false, false},
+		{cancelable, cut, "a cut transfer after the caller canceled", via(cancelsThenCut), httpclient.CauseReset, false, false, false},
 		{nil, context.Canceled, "a transport's cancellation", via(fails(context.Canceled)), httpclient.CauseUnknown, false, false, false},
 	}
 	for _, tc := range cases {
