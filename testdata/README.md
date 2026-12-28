@@ -1,10 +1,6 @@
 # Recorded answers
 
-Each file under `answers/` is one answer a Jellyfin 12.4.0 server (the `jellyfin/jellyfin:12.4` image) wrote, replayed by the tests through `httptest`. Its fields are:
-
-- `request`: what was asked, and with which kind of credential;
-- `jellyfin`: the server version that answered;
-- `status`, `headers` and `body`: the answer. Only the `Content-Type` and `Server` headers are kept, and the relative `Location` of a redirect.
+Each file under `answers/` is one answer a Jellyfin 12.4.0 server (the `jellyfin/jellyfin:12.4` image) wrote, in the form of [apptest's recorded answers](https://github.com/cplieger/go/blob/dev/apptest/docs/fixtures.md). `request` says what was asked and with which kind of credential. `read` is the day of the recording, or for the first 64 the day they came into this repository, since their own day was not kept. Only the `Content-Type` and `Server` headers are kept, and the relative `Location` of a redirect.
 
 Seven fresh installs answered. The answers for `System/Info`, `Library/VirtualFolders`, `Library/Media/Updated` and the missing route came from one with two libraries, `Movies` at `/media/movies` and `Shows` at `/media/tv`, each holding one short sample file. The `items-by-name-*`, `items-by-id-*` and `refresh-item*` answers came from one with three libraries:
 
@@ -26,7 +22,7 @@ Before a recording is committed, its identifying values are replaced:
 - `ServerName` becomes `jellyfin-test`;
 - `LocalAddress` becomes `http://jellyfin.invalid:8096`.
 
-`TestRecordedAnswers` checks that every recording names its request and the targeted version, keeps only allowed headers (names compared case-insensitively), holds valid JSON where its media type is JSON, carries no credential name (the legacy `X-Emby-Token` and `X-MediaBrowser-Token` included, in any case), holds no id in either case that is not a placeholder, and holds `ServerName` and `LocalAddress` only as their placeholders. A failure names the field or byte offset, never the value.
+`TestRecordedAnswers` checks that no recording holds the name of a credential, an id that is not a placeholder, an address of a server or a header other than these, and that `ServerName` and `LocalAddress` are only the values above.
 
 ## Owed
 

@@ -85,7 +85,7 @@ func bodyServer(t *testing.T, body string, declared int) string {
 }
 
 func TestNoErrorRendersTheKey(t *testing.T) {
-	info := loadAnswer(t, "system-info").Body
+	info := string(loadAnswer(t, "system-info").Body)
 	closed := closedAddr(t)
 	identity := func(base string, opts ...Option) func(*testing.T) ([]string, error) {
 		return func(t *testing.T) ([]string, error) {
@@ -369,7 +369,7 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		cause                         httpclient.Cause
 		attempt, transient, permanent bool
 	}{
-		{nil, deadline, "the client's own timeout", []Option{WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})}, httpclient.CauseTimeout, false, true, false},
+		{nil, deadline, "the client's own timeout", []Option{WithHTTPClient(&http.Client{Timeout: 20 * time.Millisecond})}, httpclient.CauseTimeout, true, true, false},
 		{nil, deadline, "an inner client's timeout beside another failure", via(timedOut(func(e error) error { return errors.Join(e, other) })), httpclient.CauseTimeout, false, true, false},
 		{nil, deadline, "another failure beside an inner client's timeout", via(timedOut(func(e error) error { return errors.Join(other, e) })), httpclient.CauseTimeout, false, true, false},
 		{callerDeadline, deadline, "the caller's deadline", []Option{WithMaxAttempts(1)}, httpclient.CauseTimeout, false, false, false},
@@ -495,21 +495,13 @@ func TestTransportErrorAnswersAsTheFailure(t *testing.T) {
 
 func TestTransportErrorReadsTheFailureOnce(t *testing.T) {
 	failure := &changingFailure{}
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := &stallBody{ctx: req.Context(), steps: []bodyStep{{data: "{"}, {err: failure}}}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: body, Request: req}, nil
-	})
-	_, err := newTestClient(t, "http://jellyfin", WithHTTPClient(&http.Client{Transport: rt})).Identity(t.Context())
-	te, ok := errors.AsType[*TransportError](err)
-	if !ok {
-		t.Fatalf("err = %v, want a *TransportError", err)
-	}
+	te := newTransportError(http.MethodGet, "/System/Info", failure, true)
 	if failure.reads != 1 {
 		t.Errorf("the failure was unwrapped %d times, want 1", failure.reads)
 	}
-	if te.IsTransient() || httpclient.IsTransient(err) || errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("IsTransient() %v, httpclient.IsTransient %v, errors.Is(err, io.ErrUnexpectedEOF) %v, want false: its one read found a cycle",
-			te.IsTransient(), httpclient.IsTransient(err), errors.Is(err, io.ErrUnexpectedEOF))
+	if te.IsTransient() || httpclient.IsTransient(te) || errors.Is(te, io.ErrUnexpectedEOF) {
+		t.Errorf("IsTransient() %v, httpclient.IsTransient %v, errors.Is(te, io.ErrUnexpectedEOF) %v, want false: its one read found a cycle",
+			te.IsTransient(), httpclient.IsTransient(te), errors.Is(te, io.ErrUnexpectedEOF))
 	}
 }
 
@@ -606,7 +598,7 @@ func TestTransportErrorOnTheBody(t *testing.T) {
 		cause                                 httpclient.Cause
 		attempt, transient, deadline          bool
 	}{
-		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, transient: true, deadline: true},
+		{name: "the client's timeout", steps: open, clientTimeout: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, attempt: true, transient: true, deadline: true},
 		{name: "a read ending with io.EOF joined to a failure", steps: []bodyStep{{data: "{"}, {data: "}", err: errors.Join(io.EOF, errors.New("read failed"))}}, cause: httpclient.CauseUnknown},
 		{name: "the caller's deadline", steps: open, callerDeadline: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, deadline: true},
 		{name: "the WithTimeout budget", steps: open, budget: 50 * time.Millisecond, took: stalled, cause: httpclient.CauseTimeout, attempt: true, transient: true, deadline: true},
@@ -804,4 +796,37 @@ func TestBodyOverTheCapOnAFailedRead(t *testing.T) {
 			t.Errorf("the body was read %d times, want once", body.reads)
 		}
 	})
+}
+
+// A proxy that restarts takes the connection and closes it before the TLS handshake ends.
+func TestAHangUpInTheHandshakeIsTransient(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = c.Read(make([]byte, 4096)) // closing over unread bytes would send a reset
+			_ = c.Close()
+		}
+	}()
+	for name, opt := range map[string]Option{"the built-in client": WithMaxAttempts(1), "an own client": WithHTTPClient(&http.Client{})} {
+		t.Run(name, func(t *testing.T) {
+			c, err := New("https://"+l.Addr().String(), masked.NewSecret("test-key"), opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.Identity(t.Context()); !httpclient.IsTransient(err) {
+				t.Errorf("Identity = %v, want an error worth another try", err)
+			}
+			if err := c.RefreshItem(t.Context(), "00000000000000000000000000000401"); KindOf(err) != KindNotSent {
+				t.Errorf("RefreshItem = %v (%v), want not_sent", err, KindOf(err))
+			}
+		})
+	}
 }

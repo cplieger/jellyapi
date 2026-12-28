@@ -9,8 +9,6 @@ import (
 	"net/http/httptest"
 	"syscall"
 	"testing"
-
-	"github.com/cplieger/go/httpclient/v2"
 )
 
 func TestKindOf(t *testing.T) {
@@ -89,14 +87,21 @@ func TestKindOfACallEndedWithAnotherError(t *testing.T) {
 	}
 }
 
-// A write that found nobody to connect to is not sent; the cause says so.
-func TestKindOfAWriteWithoutAConnection(t *testing.T) {
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-	err := newTestClient(t, srv.URL).RefreshItem(t.Context(), "00000000000000000000000000000001")
-	te, ok := errors.AsType[*TransportError](err)
-	if !ok || te.Cause != httpclient.CauseRefused || KindOf(err) != KindNotSent {
-		t.Errorf("err = %v, kind %v; want a refused connection and KindNotSent", err, KindOf(err))
+// A write that never left is not sent, over the library's own transport and an app's.
+func TestKindOfAWriteThatNeverLeft(t *testing.T) {
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
+	defer untrusted.Close()
+	for name, address := range map[string]string{"nobody accepts": gone.URL, "a certificate nobody trusts": untrusted.URL} {
+		for own, opts := range map[string][]Option{"": nil, ", the app's client": {WithHTTPClient(&http.Client{})}} {
+			t.Run(name+own, func(t *testing.T) {
+				err := newTestClient(t, address, opts...).RefreshItem(t.Context(), "00000000000000000000000000000001")
+				if KindOf(err) != KindNotSent {
+					t.Errorf("KindOf(%v) = %v, want %v", err, KindOf(err), KindNotSent)
+				}
+			})
+		}
 	}
 }
 

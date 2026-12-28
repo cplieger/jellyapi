@@ -99,6 +99,7 @@ type TransportError struct {
 	Cause     httpclient.Cause
 	matched   [len(transportEnds)]bool
 	transient bool
+	unsent    bool // as httpclient.Unsent proves
 }
 
 var (
@@ -116,7 +117,7 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 	// One bounded read: an app's error tree can be endless, or answer a second
 	// walk differently.
 	err = httpclient.LogSafeError(err)
-	e := &TransportError{Method: method, Path: route, Cause: httpclient.CauseOf(err), transient: live && httpclient.IsTransient(err)}
+	e := &TransportError{Method: method, Path: route, Cause: httpclient.CauseOf(err), transient: live && httpclient.IsTransient(err), unsent: httpclient.Unsent(err)}
 	for i, s := range transportEnds {
 		e.matched[i] = errors.Is(err, s)
 	}

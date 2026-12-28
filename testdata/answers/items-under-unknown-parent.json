@@ -1,10 +1,15 @@
 {
- "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000099&IncludeItemTypes=Episode&Fields=Path: the Episode items under a parent id the server does not hold, with an administrator API key",
- "jellyfin": "12.4.0",
- "status": 400,
- "headers": {
-  "Content-Type": "text/plain",
-  "Server": "Kestrel"
- },
- "body": "Error processing request."
+  "source": "Jellyfin 12.4.0",
+  "read": "2026-12-07",
+  "request": "GET /Items?Recursive=true&ParentId=00000000000000000000000000000099&IncludeItemTypes=Episode&Fields=Path: the Episode items under a parent id the server does not hold, with an administrator API key",
+  "status": 400,
+  "headers": {
+    "Content-Type": [
+      "text/plain"
+    ],
+    "Server": [
+      "Kestrel"
+    ]
+  },
+  "body": "Error processing request."
 }

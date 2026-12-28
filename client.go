@@ -10,10 +10,8 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/cplieger/go/httpclient/v2"
@@ -42,6 +40,7 @@ type Client struct {
 	baseURL    *url.URL
 	authHeader masked.Secret
 	timeout    time.Duration
+	ownTimeout time.Duration // of a WithHTTPClient client: net/http tells its own timeout from the caller's deadline reliably only right over an *http.Transport
 	maxBody    int64
 }
 
@@ -58,14 +57,15 @@ type options struct {
 	attempts   int
 	baseDelay  time.Duration
 	maxBody    int64
-	caSet      bool
 }
 
 // WithHTTPClient supplies a caller-owned *http.Client, replacing the built-in
 // transport: no retry, CA pinning or TLS policy is installed, and its
 // round-tripper may itself send a request again. The client is copied and the
 // copy refuses every redirect. Passing it with [WithCACertPEM] or a non-nil
-// [WithProxy] is an error at construction.
+// [WithProxy] is an error at construction. The client's Timeout bounds each call. Behind a
+// Transport that is no *http.Transport, a write is [KindNotSent] only if that one sends
+// through [httpclient.WitnessSend].
 func WithHTTPClient(hc *http.Client) Option {
 	return func(o *options) { o.httpClient = hc }
 }
@@ -76,7 +76,7 @@ func WithHTTPClient(hc *http.Client) Option {
 // client owns TLS. httpclient.ReadCAFile(setting, path) reads pem from a file
 // with errors that name the setting and never the path.
 func WithCACertPEM(pem []byte) Option {
-	return func(o *options) { o.caPEM, o.caSet = pem, true }
+	return func(o *options) { o.caPEM = append([]byte{}, pem...) } // nil means no option
 }
 
 // WithProxy sends the built-in transport's requests through the proxy fn
@@ -173,7 +173,7 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 			opt(&o)
 		}
 	}
-	if o.httpClient != nil && o.caSet {
+	if o.httpClient != nil && o.caPEM != nil {
 		return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it has no effect with WithHTTPClient, whose client owns TLS", setup: true}
 	}
 	if o.httpClient != nil && o.proxy != nil {
@@ -181,20 +181,27 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 	}
 
 	var hc *http.Client
+	var ownTimeout time.Duration
 	if o.httpClient != nil {
 		cp := *o.httpClient
+		ownTimeout, cp.Timeout = cp.Timeout, 0
 		cp.CheckRedirect = httpclient.RefuseAllRedirects
+		cp.Transport = httpclient.WitnessSend(cmp.Or(cp.Transport, http.DefaultTransport))
 		hc = &cp
 	} else if hc, err = newHTTPClient(&o); err != nil {
 		return nil, err
 	}
-	warnIfPlaintextURL(cmp.Or(o.logger, slog.Default()), parsed)
+	if httpclient.CleartextCredentialRisk(parsed) {
+		cmp.Or(o.logger, slog.Default()).Warn("jellyfin server URL is http:// to a non-local host; the API key will transit unencrypted. " +
+			"Use https:// for a server reached off the local network.")
+	}
 	return &Client{
 		httpClient: hc,
 		logger:     o.logger,
 		baseURL:    parsed,
 		authHeader: masked.NewSecret(`MediaBrowser Token="` + key.Reveal() + `"`),
 		timeout:    o.timeout,
+		ownTimeout: ownTimeout,
 		maxBody:    o.maxBody,
 	}, nil
 }
@@ -243,40 +250,11 @@ func withRetries(o *options, base http.RoundTripper) *http.Client {
 }
 
 func newBaseTransport(o *options) (*http.Transport, error) {
-	proxy := httpclient.WithProxy(o.proxy)
-	var base *http.Transport
-	if o.caSet {
-		var err error
-		if base, err = httpclient.CATransport(o.caPEM, proxy); err != nil {
-			return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it holds no usable certificate", setup: true}
-		}
-	} else {
-		base = httpclient.Transport(proxy)
+	base, err := httpclient.CredentialTransport(httpclient.CredentialConfig{Proxy: o.proxy, CAPEM: o.caPEM, HeaderTimeout: perAttemptHeaderTimeout})
+	if err != nil {
+		return nil, &ConfigError{Input: "CA certificate PEM", Rule: "it holds no usable certificate", setup: true}
 	}
-	base.ResponseHeaderTimeout = perAttemptHeaderTimeout
 	return base, nil
-}
-
-// warnIfPlaintextURL warns once when the server URL is http:// to a host that
-// is neither loopback nor a dotless container name, since the key then
-// crosses the network unencrypted.
-func warnIfPlaintextURL(logger *slog.Logger, u *url.URL) {
-	if u.Scheme != "http" {
-		return
-	}
-	host := u.Hostname()
-	if host == "localhost" {
-		return
-	}
-	if ip, err := netip.ParseAddr(host); err == nil {
-		if ip.IsLoopback() {
-			return
-		}
-	} else if !strings.Contains(host, ".") {
-		return
-	}
-	logger.Warn("jellyfin server URL is http:// to a non-local host; the API key will transit unencrypted. " +
-		"Use https:// for a server reached off the local network.")
 }
 
 // endpoint is one request target. route names it in every error and holds no
@@ -293,16 +271,16 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 	caller := ctx
 	ctx, cancel := httpclient.ContextWithDefaultTimeout(ctx, c.timeout)
 	defer cancel()
+	if c.ownTimeout > 0 {
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, c.ownTimeout)
+		defer stop()
+	}
 
 	route := ep.route
 	failed := func(err error) error {
-		// A caller can end ctx with a cause, such as the refused connection of another
-		// call, and net/http hands that over as this call's error.
-		if ended := caller.Err(); ended != nil && context.Cause(caller) != ended { //nolint:errorlint // Cause is Err itself without a cause of the caller's
-			err = ended
-		}
 		alive := live(caller)
-		if alive && !live(ctx) && errors.Is(err, context.DeadlineExceeded) { // WithTimeout's budget ran out
+		if alive && !live(ctx) && errors.Is(err, context.DeadlineExceeded) { // WithTimeout's budget or the client's own ran out
 			err = httpclient.AttemptTimeout(err)
 		}
 		return newTransportError(method, route, err, alive)

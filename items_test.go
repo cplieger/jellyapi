@@ -3,7 +3,6 @@ package jellyapi
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -623,6 +622,10 @@ func TestItemsAnswerShapes(t *testing.T) {
 		{"short id", `{"Items":[{"Id":"a","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
 		{"upper-case id", `{"Items":[{"Id":"0000000000000000000000000000010A","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
 		{"non-hex id", `{"Items":[{"Id":"gggggggggggggggggggggggggggggggg","Name":"M","Type":"Movie","Path":"/m"}],"TotalRecordCount":1}`, true, ReasonIncompleteItem},
+		{"null source", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[null]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"source with no id", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Path":"/m","MediaStreams":[]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"source with an empty id", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"","Path":"/m","MediaStreams":[]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
+		{"source with no path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","MediaStreams":[]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
 		{"source with an empty path", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"","MediaStreams":[{` + okStream + `}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
 		{"stream with no forced flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsHearingImpaired":false}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
 		{"stream with a null hearing-impaired flag", `{"Items":[{"Id":"` + movieID + `","Name":"M","Type":"Movie","Path":"/m","MediaSources":[{"Id":"a","Path":"/m","MediaStreams":[{"Type":"Subtitle","Index":0,"IsExternal":false,"IsForced":false,"IsHearingImpaired":null}]}]}],"TotalRecordCount":1}`, false, ReasonIncompleteItem},
@@ -633,7 +636,7 @@ func TestItemsAnswerShapes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r := newReplay(t, recordedAnswer{Status: 200, Body: tc.body})
+			r := newReplay(t, answerOf(tc.body))
 			c := newTestClient(t, r.srv.URL)
 			var got []Item
 			var err error
@@ -649,7 +652,7 @@ func TestItemsAnswerShapes(t *testing.T) {
 		})
 	}
 	t.Run("item twice among two asked", func(t *testing.T) {
-		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[` + okMovie + `,` + okMovie + `],"TotalRecordCount":2}`})
+		r := newReplay(t, answerOf(`{"Items":[`+okMovie+`,`+okMovie+`],"TotalRecordCount":2}`))
 		got, err := newTestClient(t, r.srv.URL).ItemsByID(t.Context(), movieID, movieTwoID)
 		ua, ok := errors.AsType[*UnusableAnswerError](err)
 		if !ok || ua.Reason != ReasonUnaskedItem || got != nil {
@@ -657,14 +660,14 @@ func TestItemsAnswerShapes(t *testing.T) {
 		}
 	})
 	t.Run("pathless folder", func(t *testing.T) {
-		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[{"Id":"` + movieID + `","Name":"Season 1","Type":"Season","IsFolder":true}],"TotalRecordCount":1}`})
+		r := newReplay(t, answerOf(`{"Items":[{"Id":"`+movieID+`","Name":"Season 1","Type":"Season","IsFolder":true}],"TotalRecordCount":1}`))
 		got, err := newTestClient(t, r.srv.URL).ItemsByID(t.Context(), movieID)
 		if err != nil || len(got) != 1 || got[0].Path != "" || got[0].Sources == nil {
 			t.Errorf("= %+v, %v; want the season with an empty Path", got, err)
 		}
 	})
 	t.Run("listing hit twice", func(t *testing.T) {
-		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[` + bareMovie + `,` + bareMovie + `],"TotalRecordCount":2}`})
+		r := newReplay(t, answerOf(`{"Items":[`+bareMovie+`,`+bareMovie+`],"TotalRecordCount":2}`))
 		got, err := newTestClient(t, r.srv.URL).ItemsUnder(t.Context(), flatShowID)
 		ua, ok := errors.AsType[*UnusableAnswerError](err)
 		if !ok || ua.Reason != ReasonUnaskedItem || got != nil {
@@ -672,7 +675,7 @@ func TestItemsAnswerShapes(t *testing.T) {
 		}
 	})
 	t.Run("listing with no count", func(t *testing.T) {
-		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[]}`})
+		r := newReplay(t, answerOf(`{"Items":[]}`))
 		got, err := newTestClient(t, r.srv.URL).ItemsUnder(t.Context(), flatShowID)
 		ua, ok := errors.AsType[*UnusableAnswerError](err)
 		if !ok || ua.Reason != ReasonNoCount || got != nil {
@@ -680,7 +683,7 @@ func TestItemsAnswerShapes(t *testing.T) {
 		}
 	})
 	t.Run("search hit without sources", func(t *testing.T) {
-		r := newReplay(t, recordedAnswer{Status: 200, Body: `{"Items":[` + bareMovie + `],"TotalRecordCount":1}`})
+		r := newReplay(t, answerOf(`{"Items":[`+bareMovie+`],"TotalRecordCount":1}`))
 		got, err := newTestClient(t, r.srv.URL).ItemsByName(t.Context(), movieLib, "M")
 		if err != nil || len(got) != 1 {
 			t.Errorf("= %+v, %v; want the one hit", got, err)
@@ -708,11 +711,7 @@ func TestRefreshItemPicksUpSidecar(t *testing.T) {
 		case sentMode.Load():
 			a = refreshed
 		}
-		for k, v := range a.Headers {
-			w.Header().Set(k, v)
-		}
-		w.WriteHeader(a.Status)
-		_, _ = io.WriteString(w, a.Body)
+		writeAnswer(w, a)
 	}))
 	t.Cleanup(srv.Close)
 	c := newTestClient(t, srv.URL)

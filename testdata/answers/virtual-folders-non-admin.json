@@ -1,9 +1,11 @@
 {
- "request": "GET /Library/VirtualFolders with a non-administrator user token",
- "jellyfin": "12.4.0",
- "status": 403,
- "headers": {
-  "Server": "Kestrel"
- },
- "body": ""
+  "source": "Jellyfin 12.4.0",
+  "read": "2026-12-07",
+  "request": "GET /Library/VirtualFolders with a non-administrator user token",
+  "status": 403,
+  "headers": {
+    "Server": [
+      "Kestrel"
+    ]
+  }
 }

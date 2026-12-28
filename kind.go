@@ -16,7 +16,7 @@ type ErrorKind int
 const (
 	KindUnknown        ErrorKind = iota // nil, or an error no other kind names, such as a [ConfigError]
 	KindOutcomeUnknown                  // RefreshItem or ReportMediaUpdated got no clear answer, so the server may have taken it; repeating either only does the work again
-	KindNotSent                         // RefreshItem or ReportMediaUpdated found no connection, so the server got nothing
+	KindNotSent                         // RefreshItem or ReportMediaUpdated never left, as is proven, so the server got nothing
 	KindCanceled                        // the caller canceled the call
 	KindNotAPI                          // something else than Jellyfin answers at this address
 	KindRedirect                        // the server redirects, as it does outside its base URL path
@@ -73,7 +73,7 @@ func KindOf(err error) ErrorKind {
 func (e *TransportError) kind() ErrorKind {
 	write := e.Method != http.MethodGet
 	switch {
-	case write && (e.Cause == httpclient.CauseDNS || e.Cause == httpclient.CauseRefused): // a TLS failure can come after the request
+	case write && e.unsent:
 		return KindNotSent
 	case write:
 		return KindOutcomeUnknown

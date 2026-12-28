@@ -27,7 +27,39 @@ go get github.com/cplieger/jellyapi@latest
 
 ## Usage
 
-This example finds the item for a movie file after your tool wrote a subtitle beside it, and asks the server to re-read that item.
+Make an API key on the page **API Keys** of the Jellyfin dashboard. This program lists the libraries of your server:
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"github.com/cplieger/go/masked"
+	"github.com/cplieger/jellyapi"
+)
+
+func main() {
+	client, err := jellyapi.New("http://jellyfin:8096", masked.NewSecret(os.Getenv("JELLYFIN_API_KEY")))
+	if err != nil {
+		log.Fatal(err)
+	}
+	libraries, err := client.Libraries(context.Background())
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, library := range libraries {
+		fmt.Println(library.ItemID, library.Name, library.Locations)
+	}
+}
+```
+
+Put the address of your server in place of `http://jellyfin:8096` and your key into `JELLYFIN_API_KEY`. Each line holds the id, the name and the folders of a library, as the server sees them.
+
+The next example takes the id of the movie library from there. It finds the item for a movie file after your tool wrote a subtitle beside it, and asks the server to re-read that item.
 
 ```go
 client, err := jellyapi.New("http://jellyfin:8096", masked.NewSecret(apiKey))
@@ -59,7 +91,7 @@ for _, it := range items {
 return errors.New("the server holds no item for the file")
 ```
 
-Make the API key in the Jellyfin dashboard under Administration, then API Keys. A key made there is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL.
+A key from the dashboard is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL.
 
 jellyapi reads no environment variable, so the client connects to the server directly unless you pass a proxy. To send through the proxy your app reads from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, build the function once at start with [envx](https://pkg.go.dev/github.com/cplieger/go/envx/v3) and httpclient, and pass it with `WithProxy`:
 

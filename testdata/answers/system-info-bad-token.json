@@ -1,9 +1,11 @@
 {
- "request": "GET /System/Info with an API key the server never issued",
- "jellyfin": "12.4.0",
- "status": 401,
- "headers": {
-  "Server": "Kestrel"
- },
- "body": ""
+  "source": "Jellyfin 12.4.0",
+  "read": "2026-12-07",
+  "request": "GET /System/Info with an API key the server never issued",
+  "status": 401,
+  "headers": {
+    "Server": [
+      "Kestrel"
+    ]
+  }
 }

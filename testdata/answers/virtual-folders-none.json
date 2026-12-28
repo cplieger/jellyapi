@@ -1,10 +1,15 @@
 {
- "request": "GET /Library/VirtualFolders: the libraries of a server with none, with an administrator API key",
- "jellyfin": "12.4.0",
- "status": 200,
- "headers": {
-  "Content-Type": "application/json; charset=utf-8",
-  "Server": "Kestrel"
- },
- "body": "[]"
+  "source": "Jellyfin 12.4.0",
+  "read": "2026-12-07",
+  "request": "GET /Library/VirtualFolders: the libraries of a server with none, with an administrator API key",
+  "status": 200,
+  "headers": {
+    "Content-Type": [
+      "application/json; charset=utf-8"
+    ],
+    "Server": [
+      "Kestrel"
+    ]
+  },
+  "body": "[]"
 }

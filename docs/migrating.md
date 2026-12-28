@@ -2,6 +2,10 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## A write counts as not sent only when that is proven
+
+- **If you pass a client whose `Transport` is a type of your own**, one for logs or traces for example, put `httpclient.WitnessSend` around the `*http.Transport` inside it. Without it, a write that found no connection now says `outcome_unknown`, because nothing shows what your type did with the request.
+
 ## The address is read as in the other libraries
 
 `New` reads the server's address with httpclient's `ParseBaseURL`. The `*ConfigError` holds an `*httpclient.BaseURLError`, whose `Reason` is one word for your settings page.
