@@ -84,6 +84,8 @@ Jellyfin counts at most 100 search candidates. A search with 100 hits or more re
 
 `ItemsUnder` lists every item of the kinds you name under a library or a series, so a series' episodes are reached without their titles. To reach a show's episodes, find the show with `ItemsByName`, then list them with `ItemsUnder(ctx, show.ID, jellyapi.KindEpisode)` and match each episode by `Path`.
 
+A show can lie in two folders of one library, such as a second folder for 4K. An API key gets the show and its seasons once for each folder. A user's session token gets them once, with the path of one folder, but every episode of both.
+
 Jellyfin can hold a virtual item with no file, such as a missing episode a metadata plugin adds. `ItemsByName`, `ItemsUnder` and `ItemsByID` leave such items out, because there is no file to match.
 
 `ItemsByName` and `ItemsUnder` take only the five video kinds: `KindMovie`, `KindSeries`, `KindSeason`, `KindEpisode` and `KindVideo`. With no kind named, they search all five. They cannot list music or book items.
@@ -94,7 +96,7 @@ Jellyfin can hold a virtual item with no file, such as a missing episode a metad
 
 A movie whose folder holds alternate versions, such as `Film - 1080p.mkv` and `Film - 720p.mkv`, is one item with one media source per file. An alternate version's id, a `MediaSource.ID` other than its item's, is missing from a complete answer, because Jellyfin lists it only under its primary item. Read the item by `Item.ID` instead.
 
-A missing `Item.ID` in a complete `ItemsByID` answer means the server holds no such item, such as one deleted since its id was stored, holds it only as a virtual item, or the key's user cannot read it. A user with library or parental restrictions may not read an item, so read with an administrator's key before treating an item as gone.
+A missing `Item.ID` in a complete `ItemsByID` answer means the server holds no such item, such as one deleted since its id was stored, holds it only as a virtual item, or does not show it to the user whose session token you send. That user may lack the right to a library, and gets a show that lies in two folders under one id only. Read with an API key before treating an item as gone.
 
 A stream's `Index` changes when a sidecar is added, so match streams by `Path` or language, never by index.
 

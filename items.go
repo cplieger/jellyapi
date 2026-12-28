@@ -246,8 +246,9 @@ func includeTypes(kinds []ItemKind) ([]string, error) {
 
 // ItemsByID reads the items with ids, each once, with their media sources and
 // streams. If TotalRecordCount equals the items read, a missing id is one the
-// server does not hold, a virtual item such as a missing episode, one this
-// key's user cannot read or an alternate version's [MediaSource.ID]; fewer
+// server does not hold, a virtual item such as a missing episode, an alternate
+// version's [MediaSource.ID] or, asked with a user's session token, one that user
+// cannot read or a show or season listed under its other folder; fewer
 // come with a *[ShortAnswerError]. No count, or an unasked or repeated item, is
 // an *[UnusableAnswerError], a malformed id a *[ConfigError]; no ids sends
 // nothing. Any valid key may read. An answer over the body cap (about 15 KB a
