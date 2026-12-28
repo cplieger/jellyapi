@@ -26,7 +26,7 @@ This page lists the errors jellyapi returns and when it retries a request, for d
 | Kind | Word | The call failed because |
 | --- | --- | --- |
 | `KindOutcomeUnknown` | `outcome_unknown` | `RefreshItem` or `ReportMediaUpdated` got no clear answer, so the server may have taken it. Repeating either only does the work again |
-| `KindNotSent` | `not_sent` | `RefreshItem` or `ReportMediaUpdated` found no connection, so the server got nothing |
+| `KindNotSent` | `not_sent` | `RefreshItem` or `ReportMediaUpdated` never left: no connection came about, or the server's certificate was refused. It is said only when it is proven |
 | `KindCanceled` | `canceled` | you canceled it |
 | `KindNotAPI` | `not_api` | something else than Jellyfin answers at this address, such as a web page |
 | `KindRedirect` | `redirect` | the server redirects, as it does outside its base URL path |

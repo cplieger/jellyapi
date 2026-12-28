@@ -495,21 +495,13 @@ func TestTransportErrorAnswersAsTheFailure(t *testing.T) {
 
 func TestTransportErrorReadsTheFailureOnce(t *testing.T) {
 	failure := &changingFailure{}
-	rt := roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		body := &stallBody{ctx: req.Context(), steps: []bodyStep{{data: "{"}, {err: failure}}}
-		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: body, Request: req}, nil
-	})
-	_, err := newTestClient(t, "http://jellyfin", WithHTTPClient(&http.Client{Transport: rt})).Identity(t.Context())
-	te, ok := errors.AsType[*TransportError](err)
-	if !ok {
-		t.Fatalf("err = %v, want a *TransportError", err)
-	}
+	te := newTransportError(http.MethodGet, "/System/Info", failure, true)
 	if failure.reads != 1 {
 		t.Errorf("the failure was unwrapped %d times, want 1", failure.reads)
 	}
-	if te.IsTransient() || httpclient.IsTransient(err) || errors.Is(err, io.ErrUnexpectedEOF) {
-		t.Errorf("IsTransient() %v, httpclient.IsTransient %v, errors.Is(err, io.ErrUnexpectedEOF) %v, want false: its one read found a cycle",
-			te.IsTransient(), httpclient.IsTransient(err), errors.Is(err, io.ErrUnexpectedEOF))
+	if te.IsTransient() || httpclient.IsTransient(te) || errors.Is(te, io.ErrUnexpectedEOF) {
+		t.Errorf("IsTransient() %v, httpclient.IsTransient %v, errors.Is(te, io.ErrUnexpectedEOF) %v, want false: its one read found a cycle",
+			te.IsTransient(), httpclient.IsTransient(te), errors.Is(te, io.ErrUnexpectedEOF))
 	}
 }
 

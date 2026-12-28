@@ -840,7 +840,7 @@ func TestNoProxyIgnoresTheEnvironment(t *testing.T) {
 	if got := seen(); len(got) != 0 {
 		t.Errorf("the environment's proxy saw %q, want no request", got)
 	}
-	for name, o := range map[string]*options{"OS store": {}, "pinned CA": {caPEM: certtest.SelfSignedCA(t), caSet: true}} {
+	for name, o := range map[string]*options{"OS store": {}, "pinned CA": {caPEM: certtest.SelfSignedCA(t)}} {
 		tr, err := newBaseTransport(o)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
