@@ -4,7 +4,7 @@
 
 jellyapi lets your Go tool find the Jellyfin item for a file it changed and get the server to re-read that file.
 
-It replaces the Jellyfin client you would otherwise write, with its authorization header, retries, size limits and error types you can match. It needs a Jellyfin 12.4 server and an API key. It has no username and password sign-in. It depends on [httpclient](https://github.com/cplieger/go/tree/main/httpclient) and [masked](https://github.com/cplieger/go/tree/main/masked) by the same author and is licensed under Apache-2.0.
+It replaces the Jellyfin client you would otherwise write, with its authorization header, retries, size limits and error types you can match. It needs a Jellyfin 12.4 server and an API key. It has no username and password sign-in. It depends on [httpclient](https://github.com/cplieger/go/tree/main/httpclient) and [masked](https://github.com/cplieger/go/tree/main/core/masked) by the same author and is licensed under Apache-2.0.
 
 ## Why use it
 
@@ -38,7 +38,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/jellyapi"
 )
 
@@ -93,10 +93,10 @@ return errors.New("the server holds no item for the file")
 
 A key from the dashboard is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL.
 
-jellyapi reads no environment variable, so the client connects to the server directly unless you pass a proxy. To send through the proxy your app reads from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, build the function once at start with [envx](https://pkg.go.dev/github.com/cplieger/go/envx/v3) and httpclient, and pass it with `WithProxy`:
+jellyapi reads no environment variable, so the client connects to the server directly unless you pass a proxy. To send through the proxy your app reads from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, build the function once at start with [envx](https://pkg.go.dev/github.com/cplieger/go/core/envx) and httpclient, and pass it with `WithProxy`:
 
 ```go
-proxy, err := envx.Proxy(httpclient.ProxyFunc) // github.com/cplieger/go/envx/v3
+proxy, err := envx.Proxy(httpclient.ProxyFunc) // github.com/cplieger/go/core/envx
 if err != nil {
 	return err // names the malformed variable, never its value
 }

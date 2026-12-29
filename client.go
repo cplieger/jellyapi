@@ -14,8 +14,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/cplieger/go/core/masked"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/masked"
 )
 
 // DefaultMaxBodyBytes caps every decoded answer (4 MB); any other body is
