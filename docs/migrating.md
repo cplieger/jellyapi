@@ -2,6 +2,13 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## A failed call is told in one plain sentence
+
+- **If a test, an alert or a search of your log reads the words of a failed call**, change it to the new ones, or better to the kind of the error. The text is `jellyapi: GET /System/Info: ` and the sentence of `httpclient.Describe`, such as `Nothing answers at the server's address and port.` or `The server's certificate has expired, or is not valid yet.`
+- **If you put the error behind words of your own**, end them with a full stop: "Jellyfin did not answer. " and then `httpclient.Describe(err)`. `TransportError.Describe` is the same sentence.
+
+A connection that is opened and never answered counts as a failed try after 30 seconds now and is tried again, so give a call its own deadline where that is too long.
+
 ## The small libraries of cplieger/go are one module, core
 
 `New` takes the `masked.Secret` of `github.com/cplieger/go/core/masked` now. A `Secret` of the old module does not fit.

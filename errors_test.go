@@ -305,6 +305,28 @@ func TestTransportErrorKeepsTheCause(t *testing.T) {
 	}
 }
 
+func TestTransportErrorIsOnePlainSentence(t *testing.T) {
+	fails := func(err error) *http.Client {
+		return &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) { return nil, err })}
+	}
+	lookup := &net.OpError{Op: "dial", Err: &net.DNSError{Name: "jelly.example", IsNotFound: true}}
+	for want, failure := range map[string]error{
+		"No answer came in time.":                              context.DeadlineExceeded,
+		"The connection ended before the answer was complete.": io.ErrUnexpectedEOF,
+		"The call was stopped before it ended.":                context.Canceled,
+		"The server's name leads to no address.":               lookup,
+	} {
+		_, err := newTestClient(t, "http://jelly.example", WithHTTPClient(fails(failure))).Identity(t.Context())
+		if err == nil || err.Error() != "jellyapi: GET /System/Info: "+want || httpclient.Describe(err) != want {
+			t.Errorf("err = %v, httpclient.Describe %q, want %q", err, httpclient.Describe(err), want)
+		}
+	}
+	made := &TransportError{Method: "GET", Path: "/Items", Cause: httpclient.CauseRefused}
+	if want := "jellyapi: GET /Items: request failed: refused"; made.Error() != want {
+		t.Errorf("an error of an app's own making reads %q, want %q", made, want)
+	}
+}
+
 func TestStatusErrorIsTransientMatchesHTTPClient(t *testing.T) {
 	for code := 100; code <= 999; code++ {
 		want := httpclient.NewStatusError(code, 0).IsTransient()
@@ -426,13 +448,6 @@ func TestTransportErrorTellsTheAttemptsDeadlineFromTheCallers(t *testing.T) {
 		}
 		if got := httpclient.CauseOf(err); tc.attempt && got != httpclient.CauseTimeout {
 			t.Errorf("CauseOf = %v, want timeout", got)
-		}
-		want := "jellyapi: GET /System/Info: request failed: " + tc.cause.String()
-		if tc.ended != nil {
-			want += ": " + tc.ended.Error()
-		}
-		if err.Error() != want {
-			t.Errorf("Error() = %q, want %q", err, want)
 		}
 		for _, s := range []error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF} {
 			if got := errors.Is(err, s); got != (s == tc.ended) {

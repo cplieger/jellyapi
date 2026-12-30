@@ -88,9 +88,7 @@ func (e *StatusError) IsTransient() bool {
 
 // TransportError is a request that got no complete answer: the connection
 // failed, the transfer was cut short or the context ended. It renders the
-// method, the route, the [httpclient.Cause] and the first of the context
-// errors and io.ErrUnexpectedEOF the failure matched, never the server's
-// address.
+// method, the route and Describe, never the server's address.
 type TransportError struct {
 	chain  error
 	Method string
@@ -99,13 +97,14 @@ type TransportError struct {
 	Cause     httpclient.Cause
 	matched   [len(transportEnds)]bool
 	transient bool
-	unsent    bool // as httpclient.Unsent proves
+	unsent    bool   // as httpclient.Unsent proves
+	said      string // httpclient.Describe of the failure
 }
 
 var (
 	errTransportFailure = errors.New("transport failure")
 	// transportEnds are the values a *TransportError matches when its
-	// failure does, in the order Error picks the one it renders.
+	// failure does.
 	transportEnds = [...]error{context.Canceled, context.DeadlineExceeded, io.ErrUnexpectedEOF}
 )
 
@@ -117,7 +116,7 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 	// One bounded read: an app's error tree can be endless, or answer a second
 	// walk differently.
 	err = httpclient.LogSafeError(err)
-	e := &TransportError{Method: method, Path: route, Cause: httpclient.CauseOf(err), transient: live && httpclient.IsTransient(err), unsent: httpclient.Unsent(err)}
+	e := &TransportError{Method: method, Path: route, Cause: httpclient.CauseOf(err), transient: live && httpclient.IsTransient(err), unsent: httpclient.Unsent(err), said: httpclient.Describe(err)}
 	for i, s := range transportEnds {
 		e.matched[i] = errors.Is(err, s)
 	}
@@ -131,13 +130,13 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 }
 
 func (e *TransportError) Error() string {
-	msg := fmt.Sprintf("jellyapi: %s %s: request failed: %s", e.Method, e.Path, e.Cause)
-	for i, m := range e.matched {
-		if m {
-			return msg + ": " + transportEnds[i].Error()
-		}
-	}
-	return msg
+	return fmt.Sprintf("jellyapi: %s %s: %s", e.Method, e.Path, e.Describe())
+}
+
+// Describe is the failure in one plain sentence, as [httpclient.Describe] words it. An
+// error of your own making names its Cause.
+func (e *TransportError) Describe() string {
+	return cmp.Or(e.said, "request failed: "+e.Cause.String())
 }
 
 // Is reports whether the failure matched target, one of context.Canceled,
