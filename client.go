@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"time"
 
@@ -145,9 +146,15 @@ func WithMaxBodyBytes(n int64) Option {
 	}
 }
 
+// webPage matches the address of Jellyfin's own page, such as
+// http://jellyfin:8096/web/#/home, with the server's address as its group.
+var webPage = regexp.MustCompile(`^((?i:https?)://[^/?#]+(?:/[^?#]*)?)/web(?:/(?:index\.html)?)?(?:[?#].*)?$`)
+
 // New validates baseURL (http or https, a host, no query or fragment; a path
 // such as /jellyfin is the server's base URL setting) and the key, sent as
-// Authorization: MediaBrowser Token="...". Unless [WithHTTPClient] replaces
+// Authorization: MediaBrowser Token="...". The address a browser shows on Jellyfin's
+// own page is taken too: a path that ends in /web or /web/index.html loses that end
+// and everything behind it, once. Unless [WithHTTPClient] replaces
 // it, the transport trusts the OS store or the [WithCACertPEM] CA, dials
 // direct unless [WithProxy] names a proxy, bounds each attempt's headers, and
 // retries reads on [httpclient.IsRetryableStatus] statuses and transient
@@ -155,7 +162,7 @@ func WithMaxBodyBytes(n int64) Option {
 // every redirect. A refused input is a *[ConfigError] naming no URL or key, which
 // matches [ErrConfig].
 func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
-	parsed, err := httpclient.ParseBaseURL(baseURL, httpclient.AllowPlaintext(true))
+	parsed, err := httpclient.ParseBaseURL(webPage.ReplaceAllString(baseURL, "$1"), httpclient.AllowPlaintext(true))
 	if err != nil {
 		return nil, &ConfigError{Input: "Jellyfin server URL", Rule: err.Error(), cause: err, setup: true}
 	}
