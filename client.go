@@ -146,15 +146,14 @@ func WithMaxBodyBytes(n int64) Option {
 	}
 }
 
-// webPage matches the address of Jellyfin's own page, such as
-// http://jellyfin:8096/web/#/home, with the server's address as its group.
-var webPage = regexp.MustCompile(`^((?i:https?)://[^/?#]+(?:/[^?#]*)?)/web(?:/(?:index\.html)?)?(?:[?#].*)?$`)
+// webPage matches the address a browser shows on Jellyfin's own page, with the server's
+// address as its group. A path that is /web alone stays: it can be the base path.
+var webPage = regexp.MustCompile(`^([^?#]*[^/?#])/web(/index\.html([?#].*)?|/?[?#].*)$`)
 
-// New validates baseURL (http or https, a host, no query or fragment; a path
+// New validates baseURL (http or https, a host, no query or fragment of its own; a path
 // such as /jellyfin is the server's base URL setting) and the key, sent as
 // Authorization: MediaBrowser Token="...". The address a browser shows on Jellyfin's
-// own page is taken too: a path that ends in /web or /web/index.html loses that end
-// and everything behind it, once. Unless [WithHTTPClient] replaces
+// own page, such as http://jellyfin:8096/web/#/home, is taken for the server's. Unless [WithHTTPClient] replaces
 // it, the transport trusts the OS store or the [WithCACertPEM] CA, dials
 // direct unless [WithProxy] names a proxy, bounds each attempt's headers, and
 // retries reads on [httpclient.IsRetryableStatus] statuses and transient
