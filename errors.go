@@ -48,6 +48,9 @@ type StatusError struct {
 	Code int
 }
 
+// Describe is the status in one plain sentence, which [httpclient.Describe] finds.
+func (e *StatusError) Describe() string { return httpclient.NewStatusError(e.Code, 0).Describe() }
+
 // Error renders the code and Go's text for it, never the reason phrase the
 // answering server wrote.
 func (e *StatusError) Error() string {
@@ -134,10 +137,8 @@ func (e *TransportError) Error() string {
 }
 
 // Describe is the failure in one plain sentence, as [httpclient.Describe] words it. An
-// error of your own making names its Cause.
-func (e *TransportError) Describe() string {
-	return cmp.Or(e.said, "request failed: "+e.Cause.String())
-}
+// error of your own making has the sentence of its Cause.
+func (e *TransportError) Describe() string { return cmp.Or(e.said, e.Cause.Describe()) }
 
 // Is reports whether the failure matched target, one of context.Canceled,
 // context.DeadlineExceeded and io.ErrUnexpectedEOF.

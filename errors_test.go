@@ -322,7 +322,7 @@ func TestTransportErrorIsOnePlainSentence(t *testing.T) {
 		}
 	}
 	made := &TransportError{Method: "GET", Path: "/Items", Cause: httpclient.CauseRefused}
-	if want := "jellyapi: GET /Items: request failed: refused"; made.Error() != want {
+	if want := "jellyapi: GET /Items: Nothing answers at the server's address and port."; made.Error() != want {
 		t.Errorf("an error of an app's own making reads %q, want %q", made, want)
 	}
 }
@@ -860,5 +860,12 @@ func TestAHangUpInTheHandshakeIsTransient(t *testing.T) {
 				t.Errorf("RefreshItem = %v (%v), want not_sent", err, KindOf(err))
 			}
 		})
+	}
+}
+
+func TestStatusErrorSpeaksPlainly(t *testing.T) {
+	err := fmt.Errorf("at the start: %w", &StatusError{Code: http.StatusUnauthorized})
+	if got, want := httpclient.Describe(err), "The server does not accept the key or the sign-in."; got != want {
+		t.Errorf("httpclient.Describe of a 401 = %q, want %q", got, want)
 	}
 }
