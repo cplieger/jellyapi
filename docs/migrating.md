@@ -31,7 +31,7 @@ A write whose context ends before jellyapi sends it is `not_sent` now. It was `o
 
 `New` reads the server's address with httpclient's `ParseBaseURL`. The `*ConfigError` holds an `*httpclient.BaseURLError`, whose `Reason` is one word for your settings page.
 
-- **If the path of the address holds `..`, a double slash or `%2F`**, or the name of the server has letters outside ASCII, write it plainly, a name as `xn--...`. Write a space in the path as `%20`, an `@` as `%40` and a letter outside ASCII as its percent escape. A port has no zeros in front, and a `:` is followed by one. The library cleaned such a path itself before.
+- **If the path of the address holds `..` or `%2F`**, write it plainly, and an `@` in it as `%40`. The library cleaned such a path itself before.
 - **If a test compares the `Rule` of a `*ConfigError` for a wrong address**, compare the `Reason` instead. The sentence is httpclient's now.
 
 ## Error texts begin with jellyapi

@@ -91,7 +91,7 @@ for _, it := range items {
 return errors.New("the server holds no item for the file")
 ```
 
-A key from the dashboard is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL.
+A key from the dashboard is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL. The address your browser shows when you open Jellyfin, such as `http://jellyfin:8096/web/#/home`, works too.
 
 jellyapi reads no environment variable, so the client connects to the server directly unless you pass a proxy. To send through the proxy your app reads from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, build the function once at start with [envx](https://pkg.go.dev/github.com/cplieger/go/core/envx) and httpclient, and pass it with `WithProxy`:
 

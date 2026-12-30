@@ -58,6 +58,9 @@ func TestNewRefusesBadInput(t *testing.T) {
 		{"user info", "http://user:pass@jellyfin.example", testKeyText, nil},
 		{"query", "http://jellyfin.example/?api_key=x", testKeyText, nil},
 		{"fragment", "http://jellyfin.example/#x", testKeyText, nil},
+		{"login before Jellyfin's own page", "http://user:made-up@jellyfin.example/web/#/home", testKeyText, nil},
+		{"fragment on another page", "http://jellyfin.example/web/other.html#x", testKeyText, nil},
+		{"query behind a host called web", "http://web/?x=1", testKeyText, nil},
 		{"empty key", "http://jellyfin.example", "", nil},
 		{"key with quote", "http://jellyfin.example", `a"b`, nil},
 		{"key with space", "http://jellyfin.example", "a b", nil},
@@ -91,6 +94,14 @@ func TestNewAcceptsBasePath(t *testing.T) {
 		{"/jellyfin", "/jellyfin/System/Info"},
 		{"/jellyfin/", "/jellyfin/System/Info"},
 		{"/my%20lib", "/my%20lib/System/Info"},
+		{"/website", "/website/System/Info"},
+		{"/web", "/web/System/Info"},
+		{"/web/", "/web/System/Info"},
+		{"/web/index.html", "/System/Info"},
+		{"/web/#/home", "/System/Info"},
+		{"/web/index.html#!/details?id=1&api_key=made-up", "/System/Info"},
+		{"/jellyfin/web/#/home", "/jellyfin/System/Info"},
+		{"/web/web/#/home", "/web/System/Info"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.base, func(t *testing.T) {
