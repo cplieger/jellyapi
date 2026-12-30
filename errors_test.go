@@ -18,9 +18,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/cplieger/go/core/masked"
+	"github.com/cplieger/go/core/masked/maskedtest"
 	"github.com/cplieger/go/httpclient/v2"
-	"github.com/cplieger/go/masked"
-	"github.com/cplieger/go/masked/maskedtest"
 )
 
 // The caller-supplied values no error may render.
