@@ -91,7 +91,7 @@ for _, it := range items {
 return errors.New("the server holds no item for the file")
 ```
 
-A key from the dashboard is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL. The address your browser shows when you open Jellyfin, such as `http://jellyfin:8096/web/#/home`, works too. `ServerAddress` returns the address that `New` uses, for an app that shows or stores it.
+A key from the dashboard is an administrator's key, which `Libraries` and `RefreshItem` need. Any valid key can make the other calls. A server published under a base path, such as `/jellyfin`, takes that path in the base URL. The address your browser shows when you open Jellyfin, such as `http://jellyfin:8096/web/#/home`, works too. `ServerAddress` drops the page in the same way, for an app that shows or stores the address. It checks nothing, so let `New` judge the result.
 
 jellyapi reads no environment variable, so the client connects to the server directly unless you pass a proxy. To send through the proxy your app reads from `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`, build the function once at start with [envx](https://pkg.go.dev/github.com/cplieger/go/core/envx) and httpclient, and pass it with `WithProxy`:
 
@@ -121,7 +121,7 @@ client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithPr
 - The key goes in the `Authorization` header only, never in a query string.
 - Every redirect is refused, also on a client passed with `WithHTTPClient`.
 - The built-in transport verifies TLS against the OS store, or against the CA you pin with `WithCACertPEM` for a self-signed certificate. Read the PEM file with `httpclient.ReadCAFile(setting, path)`, whose errors name your setting and never the path.
-- jellyapi writes two log lines, both warnings. `jellyapi.address.unencrypted` comes from `New` when the base URL is plain `http://` to a host that is not local. `jellyapi.response.too_large` comes when an answer is over `WithMaxBodyBytes`.
+- jellyapi writes two warnings. `jellyapi.address.unencrypted` comes from `New` when the base URL is plain `http://` to a host that is not local. `jellyapi.response.too_large` comes when an answer is over `WithMaxBodyBytes`.
 - The key is a `masked.Secret`, so printing or logging it renders `[redacted]`. No error renders the key, the base URL or a path you passed.
 
 A client you pass with `WithHTTPClient` replaces the built-in transport and must verify TLS itself. [How jellyapi protects the API key](docs/security-model.md) lists every rule.

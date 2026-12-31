@@ -314,6 +314,11 @@ func TestTransportErrorKeepsTheCause(t *testing.T) {
 			t.Errorf("httpclient.CauseWord(%v) = %q, want %q", err, got, want)
 		}
 	}
+	for name, err := range map[string]error{"a call that was stopped": context.Canceled, "a transport's own text": errors.New("made_up_marker")} {
+		if got := httpclient.CauseWord(newTransportError("GET", "/Items", err, true)); got != "" {
+			t.Errorf("httpclient.CauseWord of %s = %q, want none", name, got)
+		}
+	}
 }
 
 func TestTransportErrorIsOnePlainSentence(t *testing.T) {
