@@ -205,8 +205,8 @@ func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
 		return nil, err
 	}
 	if httpclient.CleartextCredentialRisk(parsed) {
-		cmp.Or(o.logger, slog.Default()).Warn("jellyfin server URL is http:// to a non-local host; the API key will transit unencrypted. " +
-			"Use https:// for a server reached off the local network.")
+		cmp.Or(o.logger, slog.Default()).Warn("jellyapi.address.unencrypted",
+			"detail", "The address begins with http://, so the API key can be read on the way. For a server outside your home network, use https://.")
 	}
 	return &Client{
 		httpClient: hc,

@@ -4,7 +4,13 @@ This page lists, newest first, what each release of jellyapi asks you to change.
 
 ## Each log line has a fixed name, and a read waits longer before it is tried again
 
-- **If an alert, a dashboard or a search of your log looks for `jellyapi: response exceeded read cap`**, look for `jellyapi.response.too_large` instead. The level and the fields stay.
+- **If an alert, a dashboard or a search of your log looks for one of these texts**, look for the name instead. The level stays.
+
+| Before | Now |
+| --- | --- |
+| `jellyapi: response exceeded read cap` | `jellyapi.response.too_large` |
+| `jellyfin server URL is http:// to a non-local host` | `jellyapi.address.unencrypted`, with the sentence in `detail` |
+
 - **If a failed read has to end sooner**, set `WithBaseDelay`. The first wait before another try is now about 1 second, where it was 0.2 seconds. That gives a server that restarts more time.
 
 ## A failed call is told in one plain sentence

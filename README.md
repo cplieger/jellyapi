@@ -121,7 +121,7 @@ client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithPr
 - The key goes in the `Authorization` header only, never in a query string.
 - Every redirect is refused, also on a client passed with `WithHTTPClient`.
 - The built-in transport verifies TLS against the OS store, or against the CA you pin with `WithCACertPEM` for a self-signed certificate. Read the PEM file with `httpclient.ReadCAFile(setting, path)`, whose errors name your setting and never the path.
-- `New` logs a warning when the base URL is plain `http://` to a host that is not local.
+- jellyapi writes two log lines, both warnings. `jellyapi.address.unencrypted` comes from `New` when the base URL is plain `http://` to a host that is not local. `jellyapi.response.too_large` comes when an answer is over `WithMaxBodyBytes`.
 - The key is a `masked.Secret`, so printing or logging it renders `[redacted]`. No error renders the key, the base URL or a path you passed.
 
 A client you pass with `WithHTTPClient` replaces the built-in transport and must verify TLS itself. [How jellyapi protects the API key](docs/security-model.md) lists every rule.
