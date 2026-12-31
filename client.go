@@ -150,12 +150,6 @@ func WithMaxBodyBytes(n int64) Option {
 // address as its group. A path that is /web alone stays: it can be the base path.
 var webPage = regexp.MustCompile(`^([^?#]*[^/?#])/web(/index\.html([?#].*)?|/?[?#].*)$`)
 
-// ServerAddress returns the server's address for one that a browser shows on Jellyfin's own
-// page: http://jellyfin:8096 for http://jellyfin:8096/web/#/home. Any other text comes back as it
-// is, a proxy's path included. It checks nothing, so the text can still hold a password or
-// a key: show or store it only once New has taken it. New does the same to its baseURL.
-func ServerAddress(raw string) string { return webPage.ReplaceAllString(raw, "$1") }
-
 // New validates baseURL (http or https, a host, no query or fragment of its own; a path
 // such as /jellyfin is the server's base URL setting) and the key, sent as
 // Authorization: MediaBrowser Token="...". The address a browser shows on Jellyfin's
@@ -167,7 +161,7 @@ func ServerAddress(raw string) string { return webPage.ReplaceAllString(raw, "$1
 // every redirect. A refused input is a *[ConfigError] naming no URL or key, which
 // matches [ErrConfig].
 func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
-	parsed, err := httpclient.ParseBaseURL(ServerAddress(baseURL), httpclient.AllowPlaintext(true))
+	parsed, err := httpclient.ParseBaseURL(webPage.ReplaceAllString(baseURL, "$1"), httpclient.AllowPlaintext(true))
 	if err != nil {
 		return nil, &ConfigError{Input: "Jellyfin server URL", Rule: err.Error(), cause: err, setup: true}
 	}
