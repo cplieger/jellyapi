@@ -1011,7 +1011,7 @@ func TestTheDefaultLoggerIsAskedForWhenLogging(t *testing.T) {
 	if _, err := c.Identity(t.Context()); err == nil {
 		t.Fatal("an answer over the cap was taken")
 	}
-	if !strings.Contains(log.String(), "exceeded read cap") {
+	if !strings.Contains(log.String(), "jellyapi.response.too_large") {
 		t.Errorf("the default logger set after New got %q", log.String())
 	}
 }

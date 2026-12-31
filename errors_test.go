@@ -14,6 +14,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -302,6 +303,16 @@ func TestTransportErrorKeepsTheCause(t *testing.T) {
 	_, err = newTestClient(t, statusServer(t, 200)).Identity(canceled)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want one matching context.Canceled", err)
+	}
+	for want, err := range map[string]error{
+		"refused":       newTransportError("GET", "/Items", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, true),
+		"timeout":       &TransportError{Cause: httpclient.CauseTimeout},
+		"not_permitted": newTransportError("GET", "/Items", &net.OpError{Op: "dial", Err: syscall.EPERM}, true),
+		"":              &TransportError{},
+	} {
+		if got := httpclient.CauseWord(fmt.Errorf("at the start: %w", err)); got != want {
+			t.Errorf("httpclient.CauseWord(%v) = %q, want %q", err, got, want)
+		}
 	}
 }
 

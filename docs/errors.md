@@ -51,7 +51,7 @@ The built-in transport retries a read in these cases, with backoff that honors `
 
 Retries stop once the built-in transport hands a response to jellyapi. A failure while jellyapi reads that response's body is returned to you, and its `IsTransient` says whether a new call can help.
 
-A read makes 3 attempts by default, the first included, which `WithMaxAttempts` changes. The base delay is 200 ms, which `WithBaseDelay` changes. The first wait falls between half the base delay and all of it, and each later wait doubles, unless `Retry-After` sets it. A call whose context has no deadline stops after 30 seconds, which `WithTimeout` changes.
+A read makes 3 attempts by default, the first included, which `WithMaxAttempts` changes. The base delay is 1 second, which `WithBaseDelay` changes. The first wait falls between half the base delay and all of it, and each later wait doubles, unless `Retry-After` sets it. A call whose context has no deadline stops after 30 seconds, which `WithTimeout` changes.
 
 `ReportMediaUpdated` and `RefreshItem` are sent once by jellyapi and never retried. When one of them ends in a transient error, the server may have taken the request all the same, so a second call can queue the work twice. A client you pass with `WithHTTPClient` replaces the built-in transport, so it gets no retries from jellyapi.
 

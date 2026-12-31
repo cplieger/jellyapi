@@ -28,7 +28,7 @@ const DefaultMaxBodyBytes = 4 << 20
 // one attempt.
 const (
 	defaultMaxAttempts      = 3
-	defaultBaseDelay        = 200 * time.Millisecond
+	defaultBaseDelay        = time.Second
 	defaultRequestTimeout   = 30 * time.Second
 	perAttemptHeaderTimeout = 15 * time.Second
 )
@@ -97,7 +97,7 @@ func WithMaxAttempts(n int) Option {
 	return func(o *options) { o.attempts = n }
 }
 
-// WithBaseDelay sets the initial retry backoff (default 200ms). Non-positive
+// WithBaseDelay sets the initial retry backoff (default 1s). Non-positive
 // values are ignored.
 func WithBaseDelay(d time.Duration) Option {
 	return func(o *options) {
@@ -150,6 +150,12 @@ func WithMaxBodyBytes(n int64) Option {
 // address as its group. A path that is /web alone stays: it can be the base path.
 var webPage = regexp.MustCompile(`^([^?#]*[^/?#])/web(/index\.html([?#].*)?|/?[?#].*)$`)
 
+// ServerAddress returns the server's address for one that a browser shows on Jellyfin's own
+// page: http://jellyfin:8096 for http://jellyfin:8096/web/#/home. Any other text comes back as it
+// is, a proxy's path included. It checks nothing. New does the same to its baseURL, so an
+// app needs this to show or store what New will use.
+func ServerAddress(raw string) string { return webPage.ReplaceAllString(raw, "$1") }
+
 // New validates baseURL (http or https, a host, no query or fragment of its own; a path
 // such as /jellyfin is the server's base URL setting) and the key, sent as
 // Authorization: MediaBrowser Token="...". The address a browser shows on Jellyfin's
@@ -161,7 +167,7 @@ var webPage = regexp.MustCompile(`^([^?#]*[^/?#])/web(/index\.html([?#].*)?|/?[?
 // every redirect. A refused input is a *[ConfigError] naming no URL or key, which
 // matches [ErrConfig].
 func New(baseURL string, key masked.Secret, opts ...Option) (*Client, error) {
-	parsed, err := httpclient.ParseBaseURL(webPage.ReplaceAllString(baseURL, "$1"), httpclient.AllowPlaintext(true))
+	parsed, err := httpclient.ParseBaseURL(ServerAddress(baseURL), httpclient.AllowPlaintext(true))
 	if err != nil {
 		return nil, &ConfigError{Input: "Jellyfin server URL", Rule: err.Error(), cause: err, setup: true}
 	}
@@ -363,7 +369,7 @@ func (c *Client) decodeBody(method, route string, body io.Reader, result any, fa
 	_, _ = io.Copy(io.Discard, cr)
 
 	if cr.n > c.maxBody {
-		cmp.Or(c.logger, slog.Default()).Warn("jellyapi: response exceeded read cap",
+		cmp.Or(c.logger, slog.Default()).Warn("jellyapi.response.too_large",
 			"method", method, "route", route, "cap_bytes", c.maxBody)
 		return &ResponseTooLargeError{Method: method, Path: route, Limit: c.maxBody}
 	}
