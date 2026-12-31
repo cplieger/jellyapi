@@ -102,6 +102,7 @@ type TransportError struct {
 	transient bool
 	unsent    bool   // as httpclient.Unsent proves
 	said      string // httpclient.Describe of the failure
+	word      string // httpclient.CauseWord of the failure
 }
 
 var (
@@ -119,7 +120,7 @@ func newTransportError(method, route string, err error, live bool) *TransportErr
 	// One bounded read: an app's error tree can be endless, or answer a second
 	// walk differently.
 	err = httpclient.LogSafeError(err)
-	e := &TransportError{Method: method, Path: route, Cause: httpclient.CauseOf(err), transient: live && httpclient.IsTransient(err), unsent: httpclient.Unsent(err), said: httpclient.Describe(err)}
+	e := &TransportError{Method: method, Path: route, Cause: httpclient.CauseOf(err), transient: live && httpclient.IsTransient(err), unsent: httpclient.Unsent(err), said: httpclient.Describe(err), word: httpclient.CauseWord(err)}
 	for i, s := range transportEnds {
 		e.matched[i] = errors.Is(err, s)
 	}
@@ -139,6 +140,15 @@ func (e *TransportError) Error() string {
 // Describe is the failure in one plain sentence, as [httpclient.Describe] words it. An
 // error of your own making has the sentence of its Cause.
 func (e *TransportError) Describe() string { return cmp.Or(e.said, e.Cause.Describe()) }
+
+// CauseWord is the short word for a log line, which [httpclient.CauseWord] finds, such as
+// "refused"; "" when no cause is known.
+func (e *TransportError) CauseWord() string {
+	if e.word == "" && e.Cause != httpclient.CauseUnknown {
+		return e.Cause.String() // an error of your own making
+	}
+	return e.word
+}
 
 // Is reports whether the failure matched target, one of context.Canceled,
 // context.DeadlineExceeded and io.ErrUnexpectedEOF.
