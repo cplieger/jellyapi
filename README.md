@@ -4,7 +4,7 @@
 
 jellyapi lets your Go tool find the Jellyfin item for a file it changed and get the server to re-read that file.
 
-It replaces the Jellyfin client you would otherwise write, with its authorization header, retries, size limits and error types you can match. It needs a Jellyfin 12.4 server and an API key. It has no username and password sign-in. It depends on [httpclient](https://github.com/cplieger/go/tree/main/httpclient) and [masked](https://github.com/cplieger/go/tree/main/core/masked) by the same author and is licensed under Apache-2.0.
+It replaces the Jellyfin client you would otherwise write, with its authorization header, retries, size limits and error types you can match. It needs a Jellyfin 12.4 server and an API key. It has no username and password sign-in. It depends on [httpclient](https://github.com/cplieger/go/tree/main/httpclient) and [masked](https://github.com/cplieger/go/tree/dev/core/masked) by the same author and is licensed under Apache-2.0.
 
 ## Why use it
 
