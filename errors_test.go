@@ -879,6 +879,13 @@ func TestAHangUpInTheHandshakeIsTransient(t *testing.T) {
 	}
 }
 
+func TestARedirectNamesTheCallAndTheCode(t *testing.T) {
+	err := &StatusError{Method: http.MethodGet, Path: "/System/Info", Code: http.StatusFound}
+	if want := "jellyapi: GET /System/Info: 302 Found: the server sends you on"; !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("Error() = %q, want it to begin with %q", err, want)
+	}
+}
+
 func TestStatusErrorSpeaksPlainly(t *testing.T) {
 	err := fmt.Errorf("at the start: %w", &StatusError{Code: http.StatusUnauthorized})
 	if got, want := httpclient.Describe(err), "The server does not accept the key or the sign-in."; got != want {
