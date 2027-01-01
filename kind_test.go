@@ -32,6 +32,7 @@ func TestKindOf(t *testing.T) {
 		"503":                             {get(503), KindTransient},
 		"504 to a read":                   {get(504), KindTransient},
 		"302":                             {get(302), KindRedirect},
+		"300 to a write":                  {post(300), KindRedirect},
 		"304":                             {get(304), KindRefused},
 		"503 to a write":                  {post(503), KindTransient},
 		"504 to a write":                  {post(504), KindOutcomeUnknown},
@@ -114,8 +115,13 @@ func TestErrorKindString(t *testing.T) {
 			seen[w] = true
 		}
 	}
-	if got := ErrorKind(99).String(); got != "ErrorKind(99)" {
-		t.Errorf("ErrorKind(99) = %q", got)
+	if got := KindUnknown.String(); got != "unknown" {
+		t.Errorf("KindUnknown reads %q, want \"unknown\"", got)
+	}
+	for _, k := range []ErrorKind{-1, KindNoAnswer + 1} {
+		if got, want := k.String(), fmt.Sprintf("ErrorKind(%d)", int(k)); got != want {
+			t.Errorf("a kind that does not exist reads %q, want %q", got, want)
+		}
 	}
 }
 

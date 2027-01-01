@@ -256,6 +256,13 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 	}
 }
 
+func TestIdentityAcceptsSpaceBehindTheJSON(t *testing.T) {
+	r := newReplay(t, answerOf(string(loadAnswer(t, "system-info").Body)+" \t\r\n"))
+	if _, err := newTestClient(t, r.srv.URL).Identity(t.Context()); err != nil {
+		t.Errorf("err = %v, want none", err)
+	}
+}
+
 func TestBodyShapes(t *testing.T) {
 	info := string(loadAnswer(t, "system-info").Body)
 	cases := []struct {
@@ -1019,6 +1026,9 @@ func TestTheDefaultLoggerIsAskedForWhenLogging(t *testing.T) {
 // An answer that stops halfway ends long before WithTimeout, and is worth another try.
 func TestAnAnswerThatStopsHalfway(t *testing.T) {
 	saved := bodyStallTimeout
+	if want := 30 * time.Second; saved != want { // docs/errors.md
+		t.Errorf("an answer may stop for %v, want %v", saved, want)
+	}
 	bodyStallTimeout = 50 * time.Millisecond
 	t.Cleanup(func() { bodyStallTimeout = saved })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -243,14 +243,8 @@ func newHTTPClient(o *options) (*http.Client, error) {
 var bodyStallTimeout = 30 * time.Second
 
 func withRetries(o *options, base http.RoundTripper) *http.Client {
-	// TransportConfig reads MaxAttempts 0 as "take the default 3", so a caller
-	// asking for no retries (n < 1) maps to -1, which tries once.
-	attempts := o.attempts
-	if attempts < 1 {
-		attempts = -1
-	}
 	return httpclient.NewRetry(httpclient.StallTimeout(base, bodyStallTimeout), httpclient.RefuseAllRedirects, httpclient.TransportConfig{
-		MaxAttempts: attempts,
+		MaxAttempts: max(o.attempts, 1), // 0 would take the default
 		BaseDelay:   o.baseDelay,
 		Observer:    o.observer,
 	})
