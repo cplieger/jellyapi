@@ -1,6 +1,6 @@
 # jellyapi: Go client for Jellyfin
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/cplieger/jellyapi.svg)](https://pkg.go.dev/github.com/cplieger/jellyapi) [![Go version](https://img.shields.io/github/go-mod/go-version/cplieger/jellyapi)](https://github.com/cplieger/jellyapi/blob/main/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/jellyapi/badges/mutation.json)](https://github.com/cplieger/jellyapi/issues?q=label%3Agremlins-tracker)
+[![Go Reference](https://pkg.go.dev/badge/go.escarcelle.dev/jellyapi.svg)](https://pkg.go.dev/go.escarcelle.dev/jellyapi) [![Go version](https://img.shields.io/github/go-mod/go-version/escarcelle/jellyapi)](https://github.com/escarcelle/jellyapi/blob/dev/go.mod) [![Mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/escarcelle/jellyapi/badges/mutation.json)](https://github.com/escarcelle/jellyapi/issues?q=is%3Aissue+%22Changes+that+no+test+notices%22)
 
 jellyapi lets your Go tool find the Jellyfin item for a file it changed and get the server to re-read that file.
 
@@ -22,7 +22,7 @@ Consider [jellyfin-go](https://github.com/sj14/jellyfin-go) if you need a genera
 ## Install
 
 ```sh
-go get github.com/cplieger/jellyapi@latest
+go get go.escarcelle.dev/jellyapi@latest
 ```
 
 ## Usage
@@ -39,7 +39,7 @@ import (
 	"os"
 
 	"github.com/cplieger/go/core/masked"
-	"github.com/cplieger/jellyapi"
+	"go.escarcelle.dev/jellyapi"
 )
 
 func main() {
@@ -114,7 +114,7 @@ client, err := jellyapi.New(serverURL, masked.NewSecret(apiKey), jellyapi.WithPr
 - `jellyapi.KindOf(err)` sorts every error into one kind with a word for your log, such as `not_api` or `no_answer` ([Kinds of errors](docs/errors.md#kinds-of-errors)).
 - The other errors are `*TransportError`, `*UnusableAnswerError`, `*ResponseTooLargeError`, `*ShortAnswerError` and `*ConfigError`. Each error type has `IsTransient`, which reports whether trying again can help.
 
-[Errors and retries](docs/errors.md) says when each error is returned, which reads are retried and how often. The full reference is on [pkg.go.dev](https://pkg.go.dev/github.com/cplieger/jellyapi).
+[Errors and retries](docs/errors.md) says when each error is returned, which reads are retried and how often. The full reference is on [pkg.go.dev](https://pkg.go.dev/go.escarcelle.dev/jellyapi).
 
 ## How it protects the API key
 
