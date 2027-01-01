@@ -256,7 +256,7 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 	}
 }
 
-func TestSpaceBehindTheAnswerIsTaken(t *testing.T) {
+func TestIdentityAcceptsSpaceBehindTheJSON(t *testing.T) {
 	r := newReplay(t, answerOf(string(loadAnswer(t, "system-info").Body)+" \t\r\n"))
 	if _, err := newTestClient(t, r.srv.URL).Identity(t.Context()); err != nil {
 		t.Errorf("err = %v, want none", err)
