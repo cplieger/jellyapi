@@ -6,7 +6,7 @@ This page lists, newest first, what each release of jellyapi asks you to change.
 
 jellyapi has moved to the organisation escarcelle, and its module is `go.escarcelle.dev/jellyapi` now.
 
-- **Replace `github.com/cplieger/jellyapi` with `go.escarcelle.dev/jellyapi`** in every import, run `go get go.escarcelle.dev/jellyapi@latest` and then `go mod tidy`. Nothing else in your code changes.
+- **Replace `github.com/cplieger/jellyapi` with `go.escarcelle.dev/jellyapi`** in every import, run `go get go.escarcelle.dev/jellyapi@latest` and then `go mod tidy`. From the newest version under the old name, nothing else in your code changes. From an older one, follow the sections below as well.
 - **Change all imports of one program at once.** To Go the two names are two modules, so `errors.As` with a type of one finds no error of the other.
 
 ## Each log line has a fixed name, and a read waits longer before it is tried again
