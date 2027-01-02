@@ -140,7 +140,7 @@ jellyapi targets Jellyfin 12.4, and its tests replay answers recorded from a Jel
 
 ## Credits
 
-- The constructor, options, transport and error shapes follow [plexapi](https://github.com/cplieger/plexapi) and [arrapi](https://github.com/cplieger/arrapi), and the replayed test answers follow plexapi's.
+- The constructor, options, transport and error shapes follow [plexapi](https://github.com/escarcelle/plexapi) and [arrapi](https://github.com/escarcelle/arrapi), and the replayed test answers follow plexapi's.
 
 ## Contributing
 

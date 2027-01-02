@@ -2,6 +2,15 @@
 
 This page lists, newest first, what each release of jellyapi asks you to change. To list the steps between the version you pin and the one you are moving to, run `git diff <old tag>..<new tag> -- docs/migrating.md`.
 
+## A deadline that comes before the next attempt gives the last failure
+
+When the wait before the next attempt would outlast your context's deadline or the limit of `WithTimeout`, a read ends at once with the failure of its last attempt, such as a refused connection or a 503. It used to wait, and ended with the deadline. Only the built-in retries do this, so nothing changes for a call that changes something on the server, or with `WithHTTPClient`, unless your own client retries with httpclient.
+
+- **If a test or a branch of yours counts on the deadline that ended this wait**, let it expect the failure. A deadline that passes while an attempt runs is told as before.
+- **If a loop of yours calls again after such a failure**, give the loop a wait: the `RetryAfter` of a `*StatusError` where it is above 0, else a backoff such as `httpclient.Backoff`. End the loop when that wait is longer than the time you have left. Until now the rest of the deadline slowed it down. A 429 is not transient, so ask `errors.Is(err, httpclient.ErrRateLimited)` for it.
+
+New beside it: `RetryAfter` of a `*StatusError` holds how long the server asks to wait, at most 60 seconds. If you run a read inside `httpclient.Do`, its next attempt after a 408 or a 5xx that can pass waits that long. `Do` does not repeat a 429 of jellyapi, not even with `WithRateLimitRetry`, so wait for it in a loop of your own.
+
 ## The module has a new name
 
 jellyapi has moved to the organisation escarcelle, and its module is `go.escarcelle.dev/jellyapi` now.
@@ -18,7 +27,7 @@ jellyapi has moved to the organisation escarcelle, and its module is `go.escarce
 | `jellyapi: response exceeded read cap` | `jellyapi.response.too_large` |
 | a text that begins with `jellyfin server URL is http:// to a non-local host` | `jellyapi.address.unencrypted`, with the sentence in `detail` |
 
-- **If a failed read has to end sooner**, set `WithBaseDelay`. The first wait before another try is now about 1 second, where it was 0.2 seconds. That gives a server that restarts more time. If your own deadline for a call is under 3 seconds, set `WithBaseDelay` lower or `WithMaxAttempts(1)`, or the call can end with the deadline and not with its cause.
+- **If a failed read has to end sooner**, set `WithBaseDelay`. The first wait before another try is now about 1 second, where it was 0.2 seconds. That gives a server that restarts more time. If your own deadline for a call is under 3 seconds, set `WithBaseDelay` lower, or fewer attempts fit into it.
 
 ## A failed call is told in one plain sentence
 
@@ -100,7 +109,7 @@ A `*StatusError` now matches the class sentinels of `github.com/cplieger/go/http
 
 ## `WithObserver` takes the place of `WithOnRetry`, and no client reads `http.DefaultTransport`
 
-- `WithObserver(httpclient.Observer)` replaces `WithOnRetry`, and `RetryEvent` is gone. The observer receives one `httpclient.Attempt` per try of every request the built-in transport sends and one `httpclient.Outcome` per request. A retry counter becomes `jellyapi.WithObserver(httpclient.Observer{Attempt: func(a httpclient.Attempt) { if a.Wait > 0 { n.Add(1) } }})`. An attempt carries the status, the cause and the wait, but no method or route.
+- `WithObserver(httpclient.Observer)` replaces `WithOnRetry`, and `RetryEvent` is gone. The observer receives one `httpclient.Attempt` per try of every request the built-in transport sends and one `httpclient.Outcome` per request. A retry counter becomes `jellyapi.WithObserver(httpclient.Observer{Attempt: func(a httpclient.Attempt) { if a.Number > 1 { n.Add(1) } }})`. An attempt carries the status, the cause and the wait, but no method or route.
 - jellyapi now requires `github.com/cplieger/go/httpclient/v2 v2.0.0-dev.12`. The built-in transport no longer reads `http.DefaultTransport`, so `New` no longer refuses with a `*ConfigError` when another package replaced it. A test that changed `http.DefaultTransport` to reach jellyapi's transport should pass its own client with `WithHTTPClient` or a proxy with `WithProxy`. If your own code calls httpclient's `CloneDefaultTransport`, rename it to `Transport`, which returns only the transport, and delete its error branch.
 - To read a CA file for `WithCACertPEM`, call `httpclient.ReadCAFile(setting, path)`, whose errors name your setting and never the path, and drop your own read and error wording.
 

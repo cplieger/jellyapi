@@ -68,7 +68,7 @@ for {
 
 ## Servers and libraries
 
-`Identity` returns the server's id, so your tool can tell whether the same server answered as last time. Any valid key may read it.
+`Identity` returns the server's id, so your tool can tell whether the same server answered as last time. If your program keeps data about items, ask at each start and compare the id with the one you saved. Another id is another server, so read that data anew. Any valid key may read it.
 
 `Libraries` returns each library's `ItemID` and its folders as the server sees them. For a server in a container, those folders are its mount paths. `Libraries` needs an administrator's key.
 
@@ -96,7 +96,7 @@ Jellyfin can hold a virtual item with no file, such as a missing episode a metad
 
 A movie whose folder holds alternate versions, such as `Film - 1080p.mkv` and `Film - 720p.mkv`, is one item with one media source per file. An alternate version's id, a `MediaSource.ID` other than its item's, is missing from a complete answer, because Jellyfin lists it only under its primary item. Read the item by `Item.ID` instead.
 
-A missing `Item.ID` in a complete `ItemsByID` answer means the server holds no such item, such as one deleted since its id was stored, holds it only as a virtual item, or does not show it to the user whose session token you send. That user may lack the right to a library. Asked for both ids of a show that lies in two folders at once, that user gets one item, though each id alone is found. Read with an API key before treating an item as gone.
+A missing `Item.ID` in a complete `ItemsByID` answer, from the server whose id you saved, means that it holds no such item, such as one deleted since its id was stored, holds it only as a virtual item, or does not show it to the user whose session token you send. That user may lack the right to a library. Asked for both ids of a show that lies in two folders at once, that user gets one item, though each id alone is found. Read with an API key before treating an item as gone.
 
 A stream's `Index` changes when a sidecar is added, so match streams by `Path` or language, never by index.
 
