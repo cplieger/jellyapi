@@ -892,3 +892,23 @@ func TestStatusErrorSpeaksPlainly(t *testing.T) {
 		t.Errorf("httpclient.Describe of a 401 = %q, want %q", got, want)
 	}
 }
+
+// What the server asks for reaches the caller: 60 seconds is the cap of httpclient.
+func TestStatusErrorRetryAfter(t *testing.T) {
+	for asked, want := range map[string]time.Duration{"": 0, "soon": 0, "7": 7 * time.Second, "3600": time.Minute} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if asked != "" {
+				w.Header().Set("Retry-After", asked)
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}))
+		_, err := newTestClient(t, srv.URL, WithMaxAttempts(1)).Identity(t.Context())
+		srv.Close()
+		if se, ok := errors.AsType[*StatusError](err); !ok || se.RetryAfter != want {
+			t.Errorf("Retry-After %q = %v, want a *StatusError with %v", asked, err, want)
+		}
+		if hint, ok := errors.AsType[httpclient.RetryAfterHint](err); !ok || hint.RetryAfterHint() != want {
+			t.Errorf("Retry-After %q: httpclient does not read %v from %v", asked, want, err)
+		}
+	}
+}

@@ -1,9 +1,9 @@
 github.com/cplieger/go/apptest v1.0.0-dev.37 h1:CaDb/b+uh/Hukwf21ccQuuuV7daT/3EUUvif4DuICDQ=
 github.com/cplieger/go/apptest v1.0.0-dev.37/go.mod h1:sPDt43kyDYYaZ6h2lv6CBAeUxQip5dRnJVI/FpHupRY=
-github.com/cplieger/go/core v1.0.0-dev.26 h1:fWMHKufV4mKS7pu6ZB/sobaZ6lY0grga/s8CqpXALoA=
-github.com/cplieger/go/core v1.0.0-dev.26/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
-github.com/cplieger/go/httpclient/v2 v2.0.0-dev.58 h1:/E7DZ3u9Cr/30XWV+ElD/jB4OIF1qpRzT/Q0kCbh7W0=
-github.com/cplieger/go/httpclient/v2 v2.0.0-dev.58/go.mod h1:kGEgqZLVm4SOeGF3LlSHPYbSiw3CEwfEw5uLKJK2rU4=
+github.com/cplieger/go/core v1.0.0-dev.28 h1:rOlsuaa4x08smiBdHoKu5xpG1p0LkqMUKJcvAXM50mU=
+github.com/cplieger/go/core v1.0.0-dev.28/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
+github.com/cplieger/go/httpclient/v2 v2.0.0-dev.59 h1:mfUzBj518mQklNxpzQDOHfQWYzvIrx42Fgp7DQEeEv8=
+github.com/cplieger/go/httpclient/v2 v2.0.0-dev.59/go.mod h1:kGEgqZLVm4SOeGF3LlSHPYbSiw3CEwfEw5uLKJK2rU4=
 github.com/cplieger/go/proxyrule v1.0.0-dev.6 h1:WYjFVRRnuV/HUCqwrf921XESCdUYw0zPFryAEjjekDA=
 github.com/cplieger/go/proxyrule v1.0.0-dev.6/go.mod h1:rcgJsKk+gAduuXZwUAuzQwXDorhfkVJ0XWn1zuNrIT8=
 golang.org/x/net v0.65.0 h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=

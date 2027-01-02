@@ -317,7 +317,7 @@ func (c *Client) do(ctx context.Context, method string, ep endpoint, body []byte
 
 	if !want(resp.StatusCode) {
 		httpclient.DrainClose(resp.Body)
-		return &StatusError{Method: method, Path: route, Code: resp.StatusCode}
+		return &StatusError{Method: method, Path: route, Code: resp.StatusCode, RetryAfter: httpclient.ParseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 	if result == nil {
 		httpclient.DrainClose(resp.Body)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/cplieger/go/httpclient/v2"
 )
@@ -46,6 +47,9 @@ type StatusError struct {
 	// Path is the route the call sent, which never holds the API key.
 	Path string
 	Code int
+	// RetryAfter is how long the server asks to wait, at most [httpclient.RetryAfterCap]; 0
+	// when it does not say.
+	RetryAfter time.Duration
 }
 
 // Describe is the status in one plain sentence, which [httpclient.Describe] finds.
@@ -63,6 +67,11 @@ func (e *StatusError) Error() string {
 	}
 	return msg
 }
+
+var _ httpclient.RetryAfterHint = (*StatusError)(nil)
+
+// RetryAfterHint is RetryAfter, for httpclient's retry loops.
+func (e *StatusError) RetryAfterHint() time.Duration { return e.RetryAfter }
 
 // Is reports what [httpclient.StatusError.Is] reports for Code.
 func (e *StatusError) Is(target error) bool {
